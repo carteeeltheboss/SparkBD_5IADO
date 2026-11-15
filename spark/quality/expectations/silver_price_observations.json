@@ -1,0 +1,16 @@
+{
+  "expectation_suite_name": "silver_price_observations",
+  "meta": {
+    "project": "SoukPulse",
+    "status": "development contract; execute before Silver promotion"
+  },
+  "expectations": [
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "observation_id"}},
+    {"expectation_type": "expect_column_values_to_be_unique", "kwargs": {"column": "observation_id"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "observation_date"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "city"}},
+    {"expectation_type": "expect_column_values_to_not_be_null", "kwargs": {"column": "product"}},
+    {"expectation_type": "expect_column_values_to_be_between", "kwargs": {"column": "average_price", "min_value": 0, "strict_min": true}},
+    {"expectation_type": "expect_column_values_to_be_in_set", "kwargs": {"column": "ingestion_path", "value_set": ["batch", "stream"]}}
+  ]
+}

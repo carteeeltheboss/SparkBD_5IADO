@@ -1,0 +1,48 @@
+catalog_version: 2
+project_status: PENDING_PROFESSOR_VALIDATION
+datasets:
+  - name: hcp_i4166_consumer_price_index
+    source: Haut-Commissariat au Plan, Division des Indices Statistiques
+    source_files:
+      - data/raw/hcp/i_i4166_data.xlsx
+      - data/raw/hcp/i_i4166_metadata.xlsx
+    status: inspected_conditional_go
+    measure: monthly_consumer_price_index
+    index_base: "100 in 2017"
+    unit: Indice
+    normalized_observations: 318304
+    coverage: 2017-01/2026-08
+    geographies: 19
+    categories: 148
+    contains_personal_data: false_observed
+    license: not_present_in_workbooks_must_archive_source_terms
+    owner_role: Data Quality & Analytics Engineer
+  - name: geodatamaroc_consumer_prices
+    source: Geo Data Maroc
+    url: https://www.geodatamaroc.com/dataset/prix-consommation-maroc
+    status: access_requested_not_received
+    advertised_observations: approximately_420000_unverified
+    contains_personal_data: unknown_until_inspected
+  - name: synthetic_prices
+    path: data/samples/synthetic_prices.csv
+    status: development_only
+    classification: SYNTHETIC DEVELOPMENT DATA
+lineage:
+  - from: hcp_xlsx
+    through: python_normalization_and_great_expectations
+    to: canonical_csv_and_quality_report
+  - from: canonical_csv
+    through: spark_batch
+    to: delta_bronze_hcp_batch
+  - from: replay_csv
+    through: filepulse_kafka_spark_structured_streaming
+    to: delta_bronze_hcp_stream
+  - from: [delta_bronze_hcp_batch, delta_bronze_hcp_stream]
+    through: delta_merge_on_observation_id
+    to: delta_silver_hcp_observations
+  - from: delta_silver_hcp_observations
+    through: spark_sql_windows_and_cube
+    to: [delta_gold_hcp_trends, delta_gold_hcp_cube]
+  - from: delta_silver_hcp_observations
+    through: temporal_features_and_spark_mllib
+    to: mlflow_hcp_experiment

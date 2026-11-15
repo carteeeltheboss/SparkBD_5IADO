@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HCP I4166 CPI observation",
+  "type": "object",
+  "required": ["observation_id", "observation_date", "city", "category_code", "category_label", "cpi_value", "measurement_unit", "source_system", "replay_classification"],
+  "properties": {
+    "observation_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "observation_date": {"type": "string", "format": "date"},
+    "city": {"type": "string", "minLength": 1},
+    "category_code": {"type": "string", "minLength": 1},
+    "category_label": {"type": "string", "minLength": 1},
+    "category_level": {"enum": ["overall", "division", "group", "class"]},
+    "cpi_value": {"type": "number", "exclusiveMinimum": 0},
+    "index_base_year": {"const": 2017},
+    "measurement_unit": {"const": "INDEX_BASE_100_2017"},
+    "source_system": {"const": "HCP_I4166"},
+    "replay_classification": {"enum": ["HISTORICAL_BATCH", "HISTORICAL_REPLAY"]}
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://soukpulse.local/schemas/price-observation.schema.json",
+  "title": "Canonical price observation",
+  "type": "object",
+  "required": [
+    "observation_date",
+    "city",
+    "product",
+    "currency",
+    "measurement_unit",
+    "average_price",
+    "source_system"
+  ],
+  "properties": {
+    "observation_date": {"type": "string", "format": "date"},
+    "city": {"type": "string", "minLength": 1},
+    "product": {"type": "string", "minLength": 1},
+    "product_category": {"type": ["string", "null"]},
+    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "measurement_unit": {"type": "string", "minLength": 1},
+    "average_price": {"type": ["number", "string"]},
+    "min_price": {"type": ["number", "string", "null"]},
+    "max_price": {"type": ["number", "string", "null"]},
+    "source_system": {"type": "string", "minLength": 1},
+    "source_record_key": {"type": ["string", "null"]},
+    "provenance": {"type": ["string", "object", "null"]},
+    "data_classification": {"type": ["string", "null"]}
+  },
+  "additionalProperties": true
+}

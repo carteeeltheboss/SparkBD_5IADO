@@ -1,0 +1,36 @@
+{
+  "annotations": {"list": []},
+  "editable": false,
+  "graphTooltip": 0,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Kafka brokers visible (live infrastructure)",
+      "datasource": {"type": "prometheus", "uid": "soukpulse-prometheus"},
+      "targets": [{"expr": "kafka_brokers", "refId": "A"}],
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 0}
+    },
+    {
+      "type": "timeseries",
+      "title": "Kafka consumer lag (live infrastructure)",
+      "datasource": {"type": "prometheus", "uid": "soukpulse-prometheus"},
+      "targets": [{"expr": "sum(kafka_consumergroup_lag) by (consumergroup, topic)", "refId": "A"}],
+      "gridPos": {"h": 8, "w": 16, "x": 8, "y": 0}
+    },
+    {
+      "type": "timeseries",
+      "title": "HCP replay topic offsets (historical events, not live inflation)",
+      "datasource": {"type": "prometheus", "uid": "soukpulse-prometheus"},
+      "targets": [{"expr": "sum(kafka_topic_partition_current_offset{topic=\"morocco.hcp.cpi.raw\"})", "refId": "A"}],
+      "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8}
+    }
+  ],
+  "schemaVersion": 40,
+  "tags": ["soukpulse", "operations"],
+  "templating": {"list": []},
+  "time": {"from": "now-1h", "to": "now"},
+  "timezone": "browser",
+  "title": "SoukPulse Operations — Development",
+  "uid": "soukpulse-ops",
+  "version": 1
+}
