@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoukPulse · IPC Maroc</title>
+<style>
+  body { margin: 0 auto; padding: 2rem 1rem; max-width: 70rem; background: #f4f6f3;
+    color: #142822; font: 1rem/1.5 system-ui, sans-serif; }
+  h1, h2 { line-height: 1.2; }
+  h1 { margin-bottom: .35rem; }
+  header p, #period { color: #40594e; }
+  section { background: white; border: 1px solid #cbd6d0; border-radius: .75rem;
+    padding: 1.25rem; margin: 1rem 0; }
+  .filters, dl { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+  label, dt { font-weight: 600; }
+  select { display: block; max-width: min(100%, 28rem); padding: .5rem; font: inherit; }
+  dd { margin: 0; font-size: 1.5rem; }
+  canvas { display: block; width: 100%; height: 19rem; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: .5rem; border-bottom: 1px solid #dce5df; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+</style>
+<main>
+  <header>
+    <h1>SoukPulse · IPC Maroc</h1>
+    <p>Indice mensuel du HCP, base 100 en 2017.</p>
+  </header>
+  <p id="status" role="status">Chargement des données Gold…</p>
+  <section id="dashboard" hidden>
+    <div class="filters">
+      <label>Géographie <select id="city"></select></label>
+      <label>Catégorie <select id="category"></select></label>
+    </div>
+    <h2 id="period"></h2>
+    <dl>
+      <div><dt>IPC</dt><dd id="cpi"></dd></div>
+      <div><dt>Variation mensuelle</dt><dd id="mom"></dd></div>
+      <div><dt>Variation annuelle</dt><dd id="yoy"></dd></div>
+    </dl>
+    <canvas id="chart" role="img" aria-label="Évolution mensuelle de l’IPC"></canvas>
+    <table>
+      <caption>Six derniers mois</caption>
+      <thead><tr><th scope="col">Mois</th><th scope="col">IPC</th>
+        <th scope="col">Var. mensuelle</th><th scope="col">Var. annuelle</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+  const status = document.querySelector('#status');
+  const dashboard = document.querySelector('#dashboard');
+  const city = document.querySelector('#city');
+  const category = document.querySelector('#category');
+  const chart = document.querySelector('#chart');
+  const number = new Intl.NumberFormat('fr-MA', {maximumFractionDigits: 2});
+  let series = [];
+
+  function formatted(value, unit = '') {
+    return value == null ? '—' : number.format(value) + unit;
+  }
+
+  function draw(points) {
+    const width = chart.clientWidth;
+    const height = chart.clientHeight;
+    const scale = window.devicePixelRatio || 1;
+    chart.width = width * scale;
+    chart.height = height * scale;
+    const ctx = chart.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.font = '13px system-ui';
+    const values = points.map(point => point.cpi_value);
+    const min = Math.floor(Math.min(...values)) - 1;
+    const max = Math.ceil(Math.max(...values)) + 1;
+    const top = 12;
+    const bottom = height - 30;
+    const left = 55;
+    const right = width - 12;
+    for (let i = 0; i <= 4; i++) {
+      const y = top + (bottom - top) * i / 4;
+      ctx.fillStyle = '#40594e';
+      ctx.fillText(formatted(max - (max - min) * i / 4), 4, y + 4);
+      ctx.strokeStyle = '#dce5df';
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(right, y);
+      ctx.stroke();
+    }
+    ctx.fillText(points[0].month.slice(0, 7), left, height - 7);
+    ctx.textAlign = 'right';
+    ctx.fillText(points.at(-1).month.slice(0, 7), right, height - 7);
+    ctx.beginPath();
+    for (let i = 0; i < points.length; i++) {
+      const x = left + (right - left) * i / Math.max(points.length - 1, 1);
+      const y = bottom - (values[i] - min) / (max - min) * (bottom - top);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#147052';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function showSeries() {
+    const selected = series.find(row => row.city === city.value &&
+      row.category_code === category.value);
+    const points = selected.points;
+    const latest = points.at(-1);
+    document.querySelector('#period').textContent = latest.month.slice(0, 7);
+    document.querySelector('#cpi').textContent = formatted(latest.cpi_value);
+    document.querySelector('#mom').textContent = formatted(latest.mom_pct, ' %');
+    document.querySelector('#yoy').textContent = formatted(latest.yoy_pct, ' %');
+    const recent = document.querySelector('#recent');
+    recent.replaceChildren();
+    for (const point of points.slice(-6).reverse()) {
+      const row = recent.insertRow();
+      const cells = [point.month.slice(0, 7), formatted(point.cpi_value),
+        formatted(point.mom_pct, ' %'), formatted(point.yoy_pct, ' %')];
+      for (const value of cells) row.insertCell().textContent = value;
+    }
+    draw(points);
+  }
+
+  function showCategories() {
+    const previous = category.value || 'GR';
+    category.replaceChildren();
+    const rows = series.filter(row => row.city === city.value);
+    rows.sort((a, b) => a.category_code.localeCompare(b.category_code));
+    for (const row of rows) category.add(new Option(row.category_label, row.category_code));
+    if (rows.some(row => row.category_code === previous)) category.value = previous;
+    showSeries();
+  }
+
+  async function load() {
+    try {
+      const response = await fetch('/data/dashboard.json', {cache: 'no-store'});
+      if (!response.ok) throw new Error('Données Gold indisponibles.');
+      series = await response.json();
+      if (!series.length) throw new Error('Données Gold vides.');
+      const cities = [...new Set(series.map(row => row.city))].sort();
+      for (const name of cities) city.add(new Option(name, name));
+      if (cities.includes('National')) city.value = 'National';
+      status.hidden = true;
+      dashboard.hidden = false;
+      showCategories();
+    } catch {
+      status.textContent = 'Données indisponibles. Exécutez le DAG Airflow puis actualisez.';
+      status.hidden = false;
+      dashboard.hidden = true;
+    }
+  }
+
+  city.addEventListener('change', showCategories);
+  category.addEventListener('change', showSeries);
+  window.addEventListener('resize', () => { if (!dashboard.hidden) showSeries(); });
+  load();
+</script>
+</html>

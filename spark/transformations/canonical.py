@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pyspark.sql import DataFrame
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import DecimalType
 
@@ -111,3 +111,14 @@ def canonicalize(source: DataFrame, ingestion_path: str) -> DataFrame:
         .withColumn("quality_passed", F.size("quality_errors") == 0)
         .withColumn("observation_id", F.sha2(F.concat_ws("|", *identity_parts), 256))
     )
+
+
+def merge_prices(spark: SparkSession, valid: DataFrame, target: str) -> None:
+    valid.limit(0).write.format("delta").mode("ignore").save(target)
+    valid.createOrReplaceTempView("synthetic_valid_prices")
+    spark.sql(f"""
+        MERGE INTO delta.`{target}` AS target
+        USING synthetic_valid_prices AS source
+        ON target.observation_id = source.observation_id
+        WHEN NOT MATCHED THEN INSERT *
+    """)

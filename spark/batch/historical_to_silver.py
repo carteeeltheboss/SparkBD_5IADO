@@ -4,24 +4,10 @@ from __future__ import annotations
 
 import argparse
 
-from delta.tables import DeltaTable
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-from spark.transformations.canonical import SILVER_COLUMNS, canonicalize
-
-
-def upsert_silver(spark: SparkSession, valid, target: str) -> None:
-    if DeltaTable.isDeltaTable(spark, target):
-        (
-            DeltaTable.forPath(spark, target)
-            .alias("target")
-            .merge(valid.alias("source"), "target.observation_id = source.observation_id")
-            .whenNotMatchedInsertAll()
-            .execute()
-        )
-    else:
-        valid.write.format("delta").mode("overwrite").partitionBy("observation_date").save(target)
+from spark.transformations.canonical import SILVER_COLUMNS, canonicalize, merge_prices
 
 
 def main() -> None:
@@ -66,7 +52,7 @@ def main() -> None:
     )
     invalid = candidates.filter("NOT quality_passed").select(*SILVER_COLUMNS)
     invalid.write.format("delta").mode("append").save(f"{args.lakehouse}/silver/invalid_prices")
-    upsert_silver(spark, valid, f"{args.lakehouse}/silver/observations")
+    merge_prices(spark, valid, f"{args.lakehouse}/silver/observations")
     spark.stop()
 
 

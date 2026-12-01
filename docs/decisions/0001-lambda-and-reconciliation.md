@@ -3,6 +3,8 @@
 - Statut : accepté provisoirement, sous validation professorale
 - Date : 2026-11-15
 
+Mise à jour du 1er décembre 2026. Le pipeline HCP valide et déduplique chaque chemin dans Silver, puis réconcilie les deux chemins dans Gold par `observation_id`. Le contrôle synthétique garde son `MERGE` Delta d'origine.
+
 ## Contexte
 
 Le projet doit démontrer une ingestion historique et une ingestion événementielle. Les mêmes observations peuvent donc atteindre Silver par deux chemins.

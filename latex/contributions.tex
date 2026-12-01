@@ -1,0 +1,51 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=22mm]{geometry}
+\usepackage{microtype}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.55em}
+\pagestyle{empty}
+\newcommand{\topic}[1]{\par\medskip{\large\bfseries #1}\par}
+\newcommand{\fiche}[3]{%
+  {\LARGE\bfseries SoukPulse}\par
+  {\large Fiche individuelle de contribution}\par
+  Processus décisionnel Big Data \hfill 13 décembre 2026
+
+  \topic{Étudiant #1}
+  Nom et prénom \dotfill
+
+  \textbf{Rôle proposé} \quad #2
+
+  \textbf{Périmètre à confirmer} \quad #3
+
+  \topic{Travail effectivement réalisé}
+  Décrire les tâches, les décisions prises et les fichiers concernés.
+
+  \vspace{5mm}\dotfill\par
+  \vspace{5mm}\dotfill\par
+  \vspace{5mm}\dotfill
+
+  \topic{Éléments de preuve}
+  Références des commits, tests, démonstrations ou revues. Indiquer le résultat et la date.
+
+  \vspace{5mm}\dotfill\par
+  \vspace{5mm}\dotfill\par
+  \vspace{5mm}\dotfill
+
+  \topic{Travail en commun}
+  Préciser la contribution individuelle aux tâches partagées.
+
+  \vspace{5mm}\dotfill\par
+  \vspace{5mm}\dotfill
+
+  \vfill
+  Date et signature \dotfill
+}
+\begin{document}
+\fiche{1}{Ingestion, lakehouse et qualité}{Kafka Connect, traitements Spark, stockage Delta et contrôles de qualité.}
+\newpage
+\fiche{2}{Analytics et ML}{Cube, indicateurs, variables de prévision, évaluation et suivi MLflow.}
+\newpage
+\fiche{3}{Orchestration, visualisation et gouvernance}{DAG Airflow, tableaux, métriques, catalogue et déroulé de démonstration.}
+\end{document}

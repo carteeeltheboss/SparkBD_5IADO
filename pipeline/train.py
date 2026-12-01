@@ -9,10 +9,8 @@ import os
 import time
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
 
 from pyspark.ml import Pipeline
-from pyspark.ml.evaluation import RegressionEvaluator
 from pyspark.ml.feature import OneHotEncoder, StringIndexer, VectorAssembler
 from pyspark.ml.regression import GBTRegressor
 from pyspark.sql import SparkSession
@@ -53,7 +51,7 @@ def log_mlflow(metrics: dict[str, float], parameters: dict[str, str]) -> str:
         {
             "experiment_id": experiment["experiment_id"],
             "start_time": started,
-            "run_name": f"hcp-cpi-gbt-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}",
+            "run_name": f"hcp-cpi-gbt-{started}",
             "tags": [{"key": "project", "value": "SoukPulse"}],
         },
     )["run"]
@@ -80,33 +78,33 @@ def log_mlflow(metrics: dict[str, float], parameters: dict[str, str]) -> str:
 
 
 def evaluate(frame, prediction_column: str) -> tuple[float, float]:
-    mae = RegressionEvaluator(
-        labelCol="label", predictionCol=prediction_column, metricName="mae"
-    ).evaluate(frame)
-    rmse = RegressionEvaluator(
-        labelCol="label", predictionCol=prediction_column, metricName="rmse"
-    ).evaluate(frame)
-    return float(mae), float(rmse)
+    error = F.col(prediction_column) - F.col("label")
+    result = frame.agg(F.avg(F.abs(error)), F.sqrt(F.avg(error * error))).first()
+    return float(result[0]), float(result[1])
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lakehouse", default="s3a://soukpulse/lakehouse")
+    parser.add_argument("--lakehouse", default=os.environ.get("LAKEHOUSE_URI",
+                                                             "s3a://soukpulse/lakehouse"))
     parser.add_argument("--train-end", default="2024-08-01")
     parser.add_argument("--validation-end", default="2025-08-01")
     args = parser.parse_args()
     spark = SparkSession.builder.appName("soukpulse-hcp-cpi-ml").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
-    silver = (
+    trends = (
         spark.read.format("delta")
-        .load(f"{args.lakehouse}/silver/hcp_observations")
+        .load(f"{args.lakehouse}/gold/hcp_cpi_trends")
+        .withColumnRenamed("month", "observation_date")
         .filter(F.col("category_level").isin("overall", "division"))
     )
     window = Window.partitionBy("city", "category_code").orderBy("observation_date")
     rolling3 = window.rowsBetween(-2, 0)
     rolling12 = window.rowsBetween(-11, 0)
     featured = (
-        silver.withColumn("target_month", F.add_months("observation_date", 1))
+        trends.withColumn("target_month", F.add_months("observation_date", 1))
+        .withColumn("next_observed_month", F.lead("observation_date", 1).over(window))
+        .withColumn("first_feature_month", F.lag("observation_date", 11).over(window))
         .withColumn("label", F.lead("cpi_value", 1).over(window))
         .withColumn("lag_1", F.col("cpi_value"))
         .withColumn("lag_2", F.lag("cpi_value", 1).over(window))
@@ -116,8 +114,11 @@ def main() -> None:
         .withColumn("rolling_mean_12", F.avg("cpi_value").over(rolling12))
         .withColumn("month_sin", F.sin(F.month("target_month") * F.lit(2 * math.pi / 12)))
         .withColumn("month_cos", F.cos(F.month("target_month") * F.lit(2 * math.pi / 12)))
-        .dropna(subset=["label", "lag_1", "lag_2", "lag_3", "lag_12"])
-    )
+        .filter(
+            (F.col("next_observed_month") == F.col("target_month"))
+            & (F.col("first_feature_month") == F.add_months("observation_date", -11))
+        )
+    ).cache()
     train = featured.filter(F.col("target_month") <= F.lit(args.train_end).cast("date"))
     validation = featured.filter(
         (F.col("target_month") > F.lit(args.train_end).cast("date"))
@@ -157,7 +158,7 @@ def main() -> None:
     pipeline = Pipeline(stages=[city_indexer, category_indexer, encoder, assembler, regressor])
     model = pipeline.fit(train)
     validation_predictions = model.transform(validation)
-    test_predictions = model.transform(test)
+    test_predictions = model.transform(test).cache()
     validation_mae, validation_rmse = evaluate(validation_predictions, "prediction")
     model_mae, model_rmse = evaluate(test_predictions, "prediction")
     metrics = {
@@ -167,7 +168,6 @@ def main() -> None:
         "test_rmse": model_rmse,
         "baseline_test_mae": baseline_mae,
         "baseline_test_rmse": baseline_rmse,
-        "mae_improvement_pct": 100.0 * (baseline_mae - model_mae) / baseline_mae,
     }
     params = {
         "target": "next_month_cpi_index",
@@ -180,7 +180,6 @@ def main() -> None:
         "validation_rows": str(validation_count),
         "test_rows": str(test_count),
     }
-    run_id = log_mlflow(metrics, params)
     model.write().overwrite().save(f"{args.lakehouse}/models/hcp_cpi_gbt")
     (
         test_predictions.select(
@@ -196,6 +195,7 @@ def main() -> None:
         .mode("overwrite")
         .save(f"{args.lakehouse}/gold/hcp_cpi_predictions")
     )
+    run_id = log_mlflow(metrics, params)
     print(json.dumps({"mlflow_run_id": run_id, "metrics": metrics, "params": params}, indent=2))
     spark.stop()
 

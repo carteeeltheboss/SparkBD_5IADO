@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import os
 
-from delta.tables import DeltaTable
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import StringType, StructField, StructType
 
-from spark.transformations.canonical import SILVER_COLUMNS, canonicalize
+from spark.transformations.canonical import SILVER_COLUMNS, canonicalize, merge_prices
 
 FIELDS = [
     "observation_date",
@@ -44,18 +43,7 @@ def process_microbatch(batch, batch_id: int, lakehouse: str) -> None:
     )
     invalid.write.format("delta").mode("append").save(f"{lakehouse}/silver/invalid_prices")
 
-    target = f"{lakehouse}/silver/observations"
-    spark = batch.sparkSession
-    if DeltaTable.isDeltaTable(spark, target):
-        (
-            DeltaTable.forPath(spark, target)
-            .alias("target")
-            .merge(valid.alias("source"), "target.observation_id = source.observation_id")
-            .whenNotMatchedInsertAll()
-            .execute()
-        )
-    else:
-        valid.write.format("delta").mode("overwrite").save(target)
+    merge_prices(batch.sparkSession, valid, f"{lakehouse}/silver/observations")
 
 
 def main() -> None:

@@ -14,6 +14,6 @@
     "index_base_year": {"const": 2017},
     "measurement_unit": {"const": "INDEX_BASE_100_2017"},
     "source_system": {"const": "HCP_I4166"},
-    "replay_classification": {"enum": ["HISTORICAL_BATCH", "HISTORICAL_REPLAY"]}
+    "replay_classification": {"enum": ["HISTORICAL_BATCH", "HISTORICAL_REPLAY_NOT_LIVE", "HISTORICAL_REPLAY"]}
   }
 }

@@ -1,14 +1,27 @@
-"""HCP I4166 workbook mapping and deterministic CPI observation identity."""
+"""Read the HCP Excel files and prepare the CSV used by both ingestion paths."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from soukpulse.profiling import sha256_file
+
+DATA = Path("data/raw/hcp/i_i4166_data.xlsx")
+METADATA = Path("data/raw/hcp/i_i4166_metadata.xlsx")
+CSV = Path("data/generated/hcp/hcp_i4166_canonical.csv")
+REPLAY = Path("data/replay/hcp")
+FIELDS = [
+    "observation_id", "observation_date", "city", "category_code", "category_label",
+    "category_level", "cpi_value", "index_base_year", "measurement_unit", "source_system",
+    "source_record_key", "source_period", "source_category", "provenance", "replay_classification",
+]
 SOURCE_SYSTEM = "HCP_I4166"
 INDEX_BASE_YEAR = 2017
 UNIT = "INDEX_BASE_100_2017"
@@ -29,8 +42,6 @@ MONTHS = {
 
 
 def _ascii_key(value: Any) -> str:
-    import unicodedata
-
     text = unicodedata.normalize("NFKD", str(value).strip().casefold())
     return "".join(char for char in text if not unicodedata.combining(char))
 
@@ -96,13 +107,14 @@ def read_hcp_workbook(path: Path) -> pd.DataFrame:
         var_name="source_period",
         value_name="cpi_value",
     ).rename(columns={city_column: "city", category_column: "source_category"})
-    categories = long["source_category"].map(split_category)
+    category_details = {value: split_category(value) for value in wide[category_column].unique()}
+    categories = long["source_category"].map(category_details)
     long[["category_code", "category_label", "category_level"]] = pd.DataFrame(
         categories.tolist(), index=long.index
     )
     long["observation_date"] = long["source_period"].map(parsed_periods).dt.strftime("%Y-%m-%d")
     long["cpi_value"] = pd.to_numeric(long["cpi_value"], errors="coerce")
-    long["city"] = long["city"].astype(str).str.strip()
+    long["city"] = long["city"].astype("string").str.strip()
     long["source_system"] = SOURCE_SYSTEM
     long["source_record_key"] = (
         long["city"] + "|" + long["category_code"] + "|" + long["observation_date"]
@@ -116,28 +128,12 @@ def read_hcp_workbook(path: Path) -> pd.DataFrame:
     long["index_base_year"] = INDEX_BASE_YEAR
     long["measurement_unit"] = UNIT
     long["provenance"] = "HCP data.gov.ma dataset I4166; Division des Indices Statistiques"
-    return long[
-        [
-            "observation_id",
-            "observation_date",
-            "city",
-            "category_code",
-            "category_label",
-            "category_level",
-            "cpi_value",
-            "index_base_year",
-            "measurement_unit",
-            "source_system",
-            "source_record_key",
-            "source_period",
-            "source_category",
-            "provenance",
-        ]
-    ].sort_values(["observation_date", "city", "category_code"], ignore_index=True)
+    return long[FIELDS[:-1]]
 
 
 def profile_hcp(frame: pd.DataFrame) -> dict[str, Any]:
     key = ["city", "category_code", "observation_date"]
+    months_per_series = frame.groupby(["city", "category_code"])["observation_date"].nunique()
     return {
         "row_count": int(len(frame)),
         "columns": list(frame.columns),
@@ -145,7 +141,7 @@ def profile_hcp(frame: pd.DataFrame) -> dict[str, Any]:
         "date_max": str(frame["observation_date"].max()),
         "distinct_months": int(frame["observation_date"].nunique()),
         "distinct_cities_including_national": int(frame["city"].nunique()),
-        "cities": sorted(frame["city"].unique().tolist()),
+        "cities": sorted(frame["city"].dropna().unique().tolist()),
         "distinct_category_codes": int(frame["category_code"].nunique()),
         "category_levels": {
             str(name): int(count) for name, count in frame["category_level"].value_counts().items()
@@ -157,10 +153,22 @@ def profile_hcp(frame: pd.DataFrame) -> dict[str, Any]:
         "cpi_max": float(frame["cpi_value"].max()),
         "non_positive_cpi": int((frame["cpi_value"] <= 0).sum()),
         "series_count": int(frame[["city", "category_code"]].drop_duplicates().shape[0]),
-        "months_per_series_min": int(
-            frame.groupby(["city", "category_code"])["observation_date"].nunique().min()
-        ),
-        "months_per_series_max": int(
-            frame.groupby(["city", "category_code"])["observation_date"].nunique().max()
-        ),
+        "months_per_series_min": int(months_per_series.min()),
+        "months_per_series_max": int(months_per_series.max()),
     }
+
+
+if __name__ == "__main__":
+    frame = read_hcp_workbook(DATA)
+    report = profile_hcp(frame)
+    report["data_sha256"] = sha256_file(DATA)
+    report["metadata_sha256"] = sha256_file(METADATA)
+    report["metadata"] = read_metadata(METADATA)
+    CSV.parent.mkdir(parents=True, exist_ok=True)
+    staged_csv = CSV.with_suffix(".tmp")
+    frame.assign(replay_classification="HISTORICAL_BATCH").to_csv(staged_csv, index=False)
+    staged_csv.replace(CSV)
+    CSV.with_name("hcp_i4166_profile.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"HCP Excel: {len(frame):,} observations written to {CSV}")

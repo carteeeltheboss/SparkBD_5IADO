@@ -5,12 +5,11 @@
     "tasks.max": "1",
     "topic": "morocco.hcp.cpi.raw",
     "fs.listing.class": "io.streamthoughts.kafka.connect.filepulse.fs.LocalFSDirectoryListing",
-    "fs.listing.directory.path": "/data/replay/hcp/incoming",
+    "fs.listing.directory.path": "/data/replay/hcp/ready",
     "fs.cleanup.policy.class": "io.streamthoughts.kafka.connect.filepulse.fs.clean.LocalMoveCleanupPolicy",
     "cleaner.output.succeed.path": "/data/replay/hcp/finished",
     "cleaner.output.failed.path": "/data/replay/hcp/finished/failed",
     "fs.listing.interval.ms": "5000",
-    "file.filter": "hcp_i4166_replay.*\\.csv$",
     "skip.headers": "1",
     "filters": "ParseCSV",
     "filters.ParseCSV.type": "io.streamthoughts.kafka.connect.filepulse.filter.CSVFilter",
@@ -19,9 +18,14 @@
     "filters.ParseCSV.trimColumn": "true",
     "tasks.reader.class": "io.streamthoughts.kafka.connect.filepulse.fs.reader.LocalRowFileInputReader",
     "tasks.file.status.storage.bootstrap.servers": "kafka:9092",
-    "offset.strategy": "name",
+    "tasks.file.status.storage.topic": "soukpulse-hcp-file-status",
+    "offset.attributes.string": "name",
     "key.converter": "org.apache.kafka.connect.storage.StringConverter",
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
-    "value.converter.schemas.enable": "false"
+    "value.converter.schemas.enable": "false",
+    "transforms": "MarkReplay",
+    "transforms.MarkReplay.type": "org.apache.kafka.connect.transforms.MaskField$Value",
+    "transforms.MarkReplay.fields": "replay_classification",
+    "transforms.MarkReplay.replacement": "HISTORICAL_REPLAY_NOT_LIVE"
   }
 }

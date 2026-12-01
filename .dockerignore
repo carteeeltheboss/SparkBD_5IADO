@@ -1,12 +1,16 @@
 .git
+.env
 .venv
 __pycache__
 .pytest_cache
 .ruff_cache
 artifacts
 data/raw
+data/generated
 data/replay
 lakehouse
 mlruns
 reports/profiles/*.json
+reports/quality
+tmp
 volumes

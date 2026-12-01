@@ -1,5 +1,7 @@
 # SoukPulse — Proposition de projet
 
+La [fiche finale d'une page](../latex/proposition.pdf) précise la répartition du trinôme. Les documents d'origine restent disponibles dans le dépôt.
+
 **Statut : PENDING PROFESSOR VALIDATION**
 
 **Titre :** Plateforme Big Data pour le suivi, l'analyse et la prévision des prix à la consommation au Maroc.
@@ -34,10 +36,10 @@ L'inspection des deux classeurs HCP n'a révélé aucune donnée personnelle : u
 
 ## Équipe et stack
 
-1. **Data Platform Engineer** : Docker, Kafka/Connect, MinIO/Delta, Spark streaming, Grafana.
-2. **Data Quality & Analytics Engineer** : profilage, Great Expectations, transformations, SQL, Superset, catalogue.
-3. **ML & Delivery Engineer** : features, MLlib, MLflow, Airflow, tests, rapport et présentation.
+1. **Ingestion, lakehouse et qualité** — Kafka Connect, Spark, Delta Lake et Great Expectations.
+2. **Analytics et ML** — Cube Spark SQL, indicateurs, MLlib et MLflow.
+3. **Orchestration, visualisation et gouvernance** — Airflow, tableau métier, Grafana et catalogue.
 
-Stack : Python 3.11, Kafka 7.7.1, FilePulse, Spark 3.5.3, Delta 3.2.1, MinIO, Great Expectations 1.3.8, Airflow 2.10.5, MLflow 2.20.3, Superset à provisionner, Prometheus/Grafana et Docker Compose à profils.
+Stack : Python, Kafka 7.7.1, FilePulse, Spark 3.5.3, Delta 3.2.1, MinIO, Great Expectations 1.3.8, Airflow 2.10.5, MLflow 2.20.3, tableau métier local, Prometheus/Grafana et Docker Compose.
 
 **Décision demandée :** validation du sujet, de l'architecture Lambda et du pivot temporaire vers la prévision exploratoire d'IPC jusqu'à réception des micro-prix.

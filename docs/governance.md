@@ -4,21 +4,21 @@
 
 Les deux classeurs HCP inspectés ne contiennent que mois, géographie agrégée, catégorie et indice. **Aucune donnée personnelle n'a été observée.** Cela ne préjuge pas du futur export Geo Data Maroc, qui devra repasser le même contrôle avant Silver.
 
-La provenance HCP est inscrite dans le fichier de métadonnées. La licence et les conditions de redistribution ne figurent pas dans les classeurs : les originaux restent hors Git et leur diffusion publique est interdite jusqu'à archivage des conditions de data.gov.ma.
+La provenance HCP est inscrite dans le fichier de métadonnées. Les classeurs ne précisent pas les conditions de redistribution. Les originaux restent hors Git pendant la vérification de ces conditions.
 
 ## Contrôles
 
 - Secrets injectés par environnement; `.env`, clés, données brutes et volumes sont exclus de Git.
-- Empreintes SHA-256, fichier/ligne source, classification de rejeu et lineage sont conservés.
-- Bronze est restreint et auditable; Silver/Gold ne contiennent que les champs analytiques nécessaires.
-- Great Expectations bloque la promotion et produit un rapport JSON; les rejets sont quarantainés.
+- Les empreintes SHA-256, le fichier source ou l'offset Kafka, la classification de rejeu et le lignage sont conservés.
+- Les ports publiés écoutent sur `127.0.0.1`. Le bucket MinIO interdit l'accès anonyme.
+- Great Expectations bloque la promotion et produit un rapport JSON et un CSV de quarantaine en cas de rejet.
 - Les tables Delta et checkpoints rendent les traitements reprenables; la réconciliation est déterministe.
 - Les événements rejoués sont marqués `HISTORICAL_REPLAY_NOT_LIVE`.
 - Les logs ne doivent pas imprimer des lignes sources complètes dans un environnement partagé.
 
 ## Limites de sécurité locale
 
-Kafka, MinIO, Airflow, MLflow et Grafana utilisent des mots de passe de développement ou du trafic sans TLS. Airflow utilise SQLite/SequentialExecutor et MLflow SQLite. Cela convient à une démonstration isolée, pas à un déploiement partagé. Avant partage : comptes de service distincts, moindre privilège, TLS, secrets non par défaut, PostgreSQL, sauvegardes et tests de restauration.
+Le périmètre actuel est une démonstration locale. Certains services utilisent des identifiants de développement, et les connexions locales utilisent le réseau Docker et HTTP. Les accès à la machine hôte donnent un accès aux données de la démonstration.
 
 ## Rétention proposée
 

@@ -1,4 +1,4 @@
-catalog_version: 2
+catalog_version: 3
 project_status: PENDING_PROFESSOR_VALIDATION
 datasets:
   - name: hcp_i4166_consumer_price_index
@@ -17,6 +17,9 @@ datasets:
     contains_personal_data: false_observed
     license: not_present_in_workbooks_must_archive_source_terms
     owner_role: Data Quality & Analytics Engineer
+    sheet_schema:
+      Data: geography and category columns, followed by one numeric index column per month
+      Metadata: key and value
   - name: geodatamaroc_consumer_prices
     source: Geo Data Maroc
     url: https://www.geodatamaroc.com/dataset/prix-consommation-maroc
@@ -27,22 +30,56 @@ datasets:
     path: data/samples/synthetic_prices.csv
     status: development_only
     classification: SYNTHETIC DEVELOPMENT DATA
-lineage:
-  - from: hcp_xlsx
-    through: python_normalization_and_great_expectations
-    to: canonical_csv_and_quality_report
-  - from: canonical_csv
-    through: spark_batch
-    to: delta_bronze_hcp_batch
-  - from: replay_csv
-    through: filepulse_kafka_spark_structured_streaming
-    to: delta_bronze_hcp_stream
-  - from: [delta_bronze_hcp_batch, delta_bronze_hcp_stream]
-    through: delta_merge_on_observation_id
-    to: delta_silver_hcp_observations
-  - from: delta_silver_hcp_observations
-    through: spark_sql_windows_and_cube
-    to: [delta_gold_hcp_trends, delta_gold_hcp_cube]
-  - from: delta_silver_hcp_observations
-    through: temporal_features_and_spark_mllib
-    to: mlflow_hcp_experiment
+tables:
+  - path: bronze/hcp_batch
+    upstream: HCP Excel normalized by pipeline/ingest.py
+    grain: one input row from each distinct batch CSV
+    schema: ingestion/schemas/hcp-cpi-observation.schema.json
+    additional_fields: raw_record, source_file, ingestion_path, ingested_at
+  - path: bronze/hcp_stream
+    upstream: morocco.hcp.cpi.raw via Kafka Connect FilePulse and Spark Structured Streaming
+    grain: one received Kafka offset per topic and partition
+    schema: ingestion/schemas/hcp-cpi-observation.schema.json
+    additional_fields: raw_record, ingested_at, kafka_topic, kafka_partition, kafka_offset, stream_batch_id
+  - path: silver/hcp_observations
+    upstream: [bronze/hcp_batch, bronze/hcp_stream]
+    transform: pipeline/clean.py, Great Expectations and deduplication within each ingestion path
+    grain: one CPI observation per path, city, category code and economic month
+    schema:
+      observation_date: date
+      cpi_value: double
+      index_base_year: integer
+      observation_id: string, stable SHA-256
+      ingestion_path: string, batch or stream
+      quality_passed: boolean
+      quality_errors: array<string>
+    other_fields: source dimensions and provenance inherited from Bronze
+  - path: gold/hcp_cpi_trends
+    upstream: silver/hcp_observations
+    transform: pipeline/analytics.py, Spark SQL reconciliation and monthly and annual change
+    grain: one CPI observation per city, category code and economic month
+    schema:
+      month: date
+      city, category_code, category_label, category_level: string
+      observation_id, measurement_unit: string
+      ingested_at: timestamp
+      seen_batch, seen_stream: boolean
+      cpi_value, previous_month_cpi, previous_year_cpi, mom_pct, yoy_pct: double
+    consumer: business dashboard via data/generated/hcp/dashboard.json
+  - path: gold/hcp_cpi_cube
+    upstream: gold/hcp_cpi_trends
+    transform: pipeline/analytics.py, GROUP BY CUBE
+    grain: one cell per combination of month, city, category level and aggregation level
+    schema:
+      month: date, null for subtotal
+      city, category_level: string, null for subtotal
+      grouping_id, series_count: long
+      min_cpi, max_cpi, descriptive_unweighted_mean_cpi: double
+  - path: gold/hcp_cpi_predictions
+    upstream: gold/hcp_cpi_trends
+    transform: pipeline/train.py, chronological test on the overall CPI and divisions
+    schema:
+      target_month: date
+      city, category_code, category_label: string
+      label, baseline_prediction, prediction: double
+    evaluation: MLflow experiment soukpulse-hcp-cpi

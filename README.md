@@ -1,72 +1,38 @@
 # SoukPulse
 
-**Morocco Price Intelligence — Plateforme Big Data de suivi et de prévision des prix à la consommation au Maroc**
+SoukPulse suit l'indice des prix à la consommation au Maroc. Les classeurs officiels HCP I4166 couvrent **318 304 observations**, 19 géographies et 148 catégories de janvier 2017 à août 2026. L'IPC est un indice mensuel de base 100 en 2017. Le flux rejoue cet historique. L'accès aux prix en dirhams via Geo Data Maroc reste en attente.
 
-> Statut académique : **PENDING PROFESSOR VALIDATION**
->
-> Faisabilité HCP : **CONDITIONAL GO**
->
-> Échéance : **13 décembre 2026**
+## Cinq commandes sous PowerShell
 
-SoukPulse est une plateforme Lambda locale qui combine le traitement batch d'un historique et son rejeu événementiel via Kafka Connect, Kafka et Spark Structured Streaming. Les deux voies alimentent un lakehouse Delta Bronze/Silver/Gold sur MinIO et sont réconciliées par identifiant déterministe.
+Démarrer Docker Desktop avec WSL2. Les classeurs d'origine se trouvent dans `data/raw/hcp/`. Le précontrôle utilise les images et les JAR Spark déjà en cache dans `tmp/spark-jars/`. Lancer le DAG quand Airflow apparaît **healthy** dans `docker compose ps`.
 
-Le jeu réel actuellement validé est l'IPC mensuel officiel du HCP : **318 304 observations normalisées**, 19 géographies, 148 catégories, de janvier 2017 à août 2026. Il mesure un **indice base 100 en 2017**, pas des prix individuels en MAD. L'export Geo Data Maroc reste attendu pour la question initiale produit–ville–prix.
+| Action | Commande |
+|---|---|
+| Vérifier le poste | `.\scripts\setup.ps1` |
+| Démarrer | `docker compose up -d --no-build --pull never` |
+| Exécuter le pipeline | `docker compose exec -T --user spark airflow airflow dags test soukpulse_batch_pipeline` |
+| Tester Python | `python -m pytest` |
+| Arrêter | `docker compose stop` |
 
-## État réellement exécuté
+Sur un autre poste hors ligne, renseigner les identifiants locaux dans `.env` à partir de [la configuration d'exemple](.env.example), puis transférer les images, les JAR et les classeurs autorisés. `docker compose config --images` liste les images à transférer via `docker save` et `docker load`. Les volumes existants conservent leurs comptes et leurs résultats. Pour les tests Python, installer les dépendances si nécessaire avec `python -m pip install -e ".[dev,data,quality]"`.
 
-- Fichiers Excel HCP et métadonnées inspectés, profilés et normalisés sans modifier les originaux.
-- Great Expectations 1.3.8 exécuté : 318 304 acceptées, 0 mise en quarantaine.
-- Batch Spark et rejeu historique Kafka Connect → Kafka → Spark Structured Streaming exécutés.
-- Réconciliation Delta vérifiée : 318 304 observations Silver uniques, sans double comptage.
-- Tables Gold de tendances, variations MoM/YoY et cube Spark SQL créées (11 700 cellules de cube).
-- DAG Airflow 2.10.5 exécuté avec succès de la disponibilité des fichiers jusqu'au reporting.
-- Modèle Spark MLlib GBT enregistré dans MLflow. Sur le test temporel, il est inférieur à la baseline naïve : MAE 1,778 contre 0,560; il n'est donc pas retenu comme meilleur prévisionniste.
-- 11 tests Python passent. Superset et une observabilité opérationnelle complète restent à terminer.
+## Le pipeline en six fichiers
 
-## Démarrage local — PowerShell / Docker Desktop
+| Fichier | Rôle |
+|---|---|
+| `pipeline/ingest.py` | Lit les classeurs, calcule les identifiants stables et écrit le CSV commun. |
+| `pipeline/batch.py` | Charge l'historique dans Bronze batch. |
+| `pipeline/stream.py` | Rejoue le CSV avec Kafka Connect et enregistre les messages dans Bronze stream. |
+| `pipeline/clean.py` | Exécute Great Expectations, isole les rejets et déduplique chaque chemin dans Silver. |
+| `pipeline/analytics.py` | Réconcilie les deux chemins en Gold, calcule les indicateurs et produit le cube Spark SQL. |
+| `pipeline/train.py` | Évalue Spark MLlib face au dernier mois observé et enregistre les mesures dans MLflow. |
 
-Prérequis : Docker Desktop avec WSL2, Python 3.11 et au moins 8–12 Gio de RAM disponibles. Les fichiers attendus sont déjà nommés `data/raw/hcp/i_i4166_data.xlsx` et `data/raw/hcp/i_i4166_metadata.xlsx`.
+## Interfaces et soutenance
 
-```powershell
-Copy-Item .env.example .env
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev,data,quality]"
-python scripts/ingest_hcp_excel.py
-python scripts/validate_hcp_quality.py
-docker compose --profile core --profile processing --profile ml --profile orchestration --profile observability up -d --build
-```
+[Airflow](http://localhost:8088/) · [Tableau métier](http://localhost:8089/) · [Grafana](http://localhost:3000/d/soukpulse-ops) · [MLflow](http://localhost:5000/)
 
-Enregistrer ensuite le connecteur de rejeu HCP :
+Le [guide de démonstration](docs/demo.md) donne les commandes, les points à montrer et une méthode de rejeu visible sur un poste déjà initialisé. Le [contrôle synthétique](docs/local-runbook.md) reste disponible indépendamment du HCP.
 
-```powershell
-Invoke-RestMethod -Method Post -ContentType 'application/json' `
-  -InFile ingestion/connectors/hcp-filepulse.json `
-  -Uri http://localhost:8083/connectors
-```
+La [proposition](latex/proposition.pdf), le [rapport technique](latex/rapport.pdf), les [diapositives Beamer Madrid](latex/soutenance.pdf) et les [fiches individuelles](latex/contributions.pdf) se trouvent dans `latex/` avec leurs sources. Le [catalogue](catalog/datasets.yml), la [matrice du cahier des charges](docs/requirements-traceability.md) et le [journal de validation](docs/validation-log.md) donnent les preuves et les limites.
 
-Le connecteur déplace le CSV de `data/replay/hcp/incoming/` vers `finished/`. Attendre la fin de l'ingestion avant de lancer le consommateur :
-
-```powershell
-docker compose exec spark-master /opt/spark/bin/spark-submit /opt/soukpulse/spark/batch/hcp_to_silver.py
-docker compose exec spark-master /opt/spark/bin/spark-submit /opt/soukpulse/spark/streaming/hcp_kafka_to_silver.py
-docker compose exec spark-master /opt/spark/bin/spark-submit /opt/soukpulse/spark/transformations/build_hcp_gold.py
-docker compose exec spark-master /opt/spark/bin/spark-submit /opt/soukpulse/scripts/hcp_smoke_assertions.py
-docker compose exec airflow airflow dags test soukpulse_batch_pipeline 2026-11-16
-```
-
-Interfaces : Spark `http://localhost:8080`, MinIO `http://localhost:9001`, Kafka Connect `http://localhost:8083`, Airflow `http://localhost:8088`, MLflow `http://localhost:5000`, Grafana `http://localhost:3000`.
-
-## Sémantique importante
-
-- `observation_date` est le mois économique publié par le HCP; `ingested_at` est l'heure technique de réception.
-- Le flux est un **rejeu contrôlé de données historiques**, jamais une mesure d'inflation en temps réel.
-- Bronze est append-only et peut contenir plusieurs ingestions auditables. Silver fait le `MERGE` par `observation_id`; Gold ne compte chaque observation logique qu'une fois.
-- Les contributions de catégories ne sont pas calculées : aucun poids n'est fourni dans ces fichiers.
-- Les fichiers volumineux, secrets, volumes Docker et rapports générés sont exclus de Git.
-
-Voir [la faisabilité](docs/data-feasibility.md), [l'architecture](docs/architecture.md), [la traçabilité](docs/requirements-traceability.md), [le journal de validation](docs/validation-log.md) et [le runbook](docs/local-runbook.md).
-
-## Prochain fichier de données attendu
-
-Pour revenir à la question de prix individuels, fournir l'export original non modifié dans `data/raw/geodatamaroc/`, avec licence, dictionnaire et provenance. Ne pas renommer ni pré-nettoyer ses colonnes.
+**PENDING PROFESSOR VALIDATION.** Le dernier mois observé a obtenu une MAE de 0,560 point d'IPC, contre 1,359 pour le GBT. Les moyennes du cube sont descriptives et sans poids officiels.

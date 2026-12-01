@@ -11,10 +11,9 @@ x-spark-common: &spark-common
   build:
     context: .
     dockerfile: infrastructure/docker/spark.Dockerfile
-  profiles: ["processing"]
   environment:
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-soukpulse}
-    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-change-me-minio}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
     AWS_REGION: ${AWS_REGION:-us-east-1}
     KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     LAKEHOUSE_URI: ${LAKEHOUSE_URI:-s3a://soukpulse/lakehouse}
@@ -23,16 +22,16 @@ x-spark-common: &spark-common
   volumes:
     - ./:/opt/soukpulse:ro
     - ./infrastructure/config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+    - ./tmp/spark-jars:/opt/spark/extra-jars:ro
   networks: [souknet]
   logging: *common-logging
 
 services:
   kafka:
     image: confluentinc/cp-kafka:7.7.1
-    profiles: ["core"]
     hostname: kafka
     ports:
-      - "29092:29092"
+      - "127.0.0.1:29092:29092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -61,14 +60,13 @@ services:
 
   kafka-init:
     image: confluentinc/cp-kafka:7.7.1
-    profiles: ["core"]
     depends_on:
       kafka:
         condition: service_healthy
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
-        for topic in morocco.prices.raw morocco.prices.validated morocco.prices.invalid morocco.hcp.cpi.raw morocco.hcp.cpi.validated morocco.hcp.cpi.invalid connect-file-pulse-status; do
+        for topic in morocco.prices.raw morocco.hcp.cpi.raw connect-file-pulse-status soukpulse-hcp-file-status; do
           kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$${topic}" --partitions 3 --replication-factor 1
         done
@@ -76,12 +74,12 @@ services:
     restart: "no"
 
   kafka-connect:
+    image: soukpulse-kafka-connect:latest
     build:
       context: .
       dockerfile: infrastructure/docker/kafka-connect.Dockerfile
-    profiles: ["core"]
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     depends_on:
       kafka:
         condition: service_healthy
@@ -106,8 +104,7 @@ services:
     volumes:
       - ./data/replay/incoming:/data/replay/incoming
       - ./data/replay/finished:/data/replay/finished
-      - ./data/replay/hcp/incoming:/data/replay/hcp/incoming
-      - ./data/replay/hcp/finished:/data/replay/hcp/finished
+      - ./data/replay/hcp:/data/replay/hcp
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8083/connectors >/dev/null"]
       interval: 10s
@@ -125,14 +122,13 @@ services:
       args:
         MINIO_VERSION: RELEASE.2025-09-07T16-13-09Z
         MC_VERSION: RELEASE.2025-08-13T08-35-41Z
-    profiles: ["core"]
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-soukpulse}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live >/dev/null"]
       interval: 10s
@@ -146,7 +142,6 @@ services:
   minio-init:
     image: soukpulse-minio:2025.09.07
     pull_policy: never
-    profiles: ["core"]
     depends_on:
       minio:
         condition: service_healthy
@@ -158,7 +153,7 @@ services:
         mc anonymous set none local/$${MINIO_BUCKET}
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-soukpulse}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
       MINIO_BUCKET: ${MINIO_BUCKET:-soukpulse}
     networks: [souknet]
     restart: "no"
@@ -168,8 +163,8 @@ services:
     hostname: spark-master
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
     ports:
-      - "8080:8080"
-      - "7077:7077"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:7077:7077"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080 >/dev/null || exit 1"]
       interval: 10s
@@ -185,7 +180,7 @@ services:
       - spark://spark-master:7077
     environment:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-soukpulse}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-change-me-minio}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       SPARK_WORKER_CORES: 2
       SPARK_WORKER_MEMORY: 2g
@@ -196,10 +191,9 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.2.1
-    profiles: ["observability"]
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./infrastructure/config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -208,7 +202,6 @@ services:
 
   kafka-exporter:
     image: danielqsj/kafka-exporter:v1.8.0
-    profiles: ["observability"]
     command: ["--kafka.server=kafka:9092"]
     depends_on:
       kafka:
@@ -218,12 +211,11 @@ services:
 
   grafana:
     image: grafana/grafana:11.5.2
-    profiles: ["observability"]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-grafana}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - grafana-data:/var/lib/grafana
@@ -235,16 +227,18 @@ services:
 
   mlflow:
     image: ghcr.io/mlflow/mlflow:v2.20.3
-    profiles: ["ml"]
     command:
       - mlflow
       - server
       - --host=0.0.0.0
       - --port=5000
+      - --workers=1
       - --backend-store-uri=sqlite:////mlflow/mlflow.db
       - --default-artifact-root=/mlflow/artifacts
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
+    environment:
+      OPENBLAS_NUM_THREADS: "1"
     volumes:
       - mlflow-data:/mlflow
     healthcheck:
@@ -261,7 +255,6 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/airflow.Dockerfile
-    profiles: ["orchestration"]
     user: root
     entrypoint: ["/bin/bash", "-ec"]
     command:
@@ -276,18 +269,19 @@ services:
         runuser -u spark -- airflow scheduler &
         exec runuser -u spark -- airflow webserver --port 8080
     ports:
-      - "8088:8080"
+      - "127.0.0.1:8088:8080"
     environment:
       AIRFLOW_HOME: /opt/airflow
       AIRFLOW__CORE__DAGS_FOLDER: /opt/soukpulse/airflow/dags
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
-      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-change-me-airflow}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?Set AIRFLOW_ADMIN_PASSWORD in .env}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-soukpulse}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-change-me-minio}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in .env}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       LAKEHOUSE_URI: ${LAKEHOUSE_URI:-s3a://soukpulse/lakehouse}
+      CHECKPOINT_URI: ${CHECKPOINT_URI:-s3a://soukpulse/checkpoints}
       PYTHONPATH: /opt/soukpulse:/opt/soukpulse/src
       GX_ANALYTICS_ENABLED: "false"
     volumes:
@@ -296,12 +290,17 @@ services:
       - ./data/replay:/opt/soukpulse/data/replay
       - ./reports:/opt/soukpulse/reports
       - ./infrastructure/config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf:ro
+      - ./tmp/spark-jars:/opt/spark/extra-jars:ro
       - airflow-data:/opt/airflow
     depends_on:
-      minio:
+      kafka-connect:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
       spark-master:
         condition: service_healthy
+      spark-worker:
+        condition: service_started
       mlflow:
         condition: service_healthy
     healthcheck:
@@ -310,6 +309,16 @@ services:
       timeout: 5s
       retries: 30
       start_period: 60s
+    networks: [souknet]
+    logging: *common-logging
+
+  business-dashboard:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:8089:80"
+    volumes:
+      - ./dashboards/business/index.html:/usr/share/nginx/html/index.html:ro
+      - ./data/generated/hcp:/usr/share/nginx/html/data:ro
     networks: [souknet]
     logging: *common-logging
 

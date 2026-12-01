@@ -1,56 +1,75 @@
-"""Assert real HCP Lambda-path and Gold Delta invariants."""
+"""Verify the installed HCP workbook made it through both paths and into Gold."""
 
-from __future__ import annotations
-
-import argparse
 import json
+import os
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--lakehouse", default="s3a://soukpulse/lakehouse")
-    args = parser.parse_args()
-    spark = SparkSession.builder.appName("soukpulse-hcp-assertions").getOrCreate()
-    spark.sparkContext.setLogLevel("WARN")
-
-    paths = {
-        "bronze_batch": f"{args.lakehouse}/bronze/hcp_batch",
-        "bronze_stream": f"{args.lakehouse}/bronze/hcp_stream",
-        "silver": f"{args.lakehouse}/silver/hcp_observations",
-        "invalid": f"{args.lakehouse}/silver/hcp_invalid",
-        "gold_trends": f"{args.lakehouse}/gold/hcp_cpi_trends",
-        "gold_cube": f"{args.lakehouse}/gold/hcp_cpi_cube",
-    }
-    frames = {name: spark.read.format("delta").load(path) for name, path in paths.items()}
-    counts = {name: frame.count() for name, frame in frames.items()}
-    duplicate_ids = (
-        frames["silver"].groupBy("observation_id").count().filter(F.col("count") > 1).count()
-    )
-    assertions = {
-        "silver": 318_304,
-        "invalid": 0,
-        "gold_trends": 318_304,
-    }
-    for name, expected in assertions.items():
-        if counts[name] != expected:
-            raise AssertionError(f"{name}: expected {expected}, got {counts[name]}")
-    source_count = 318_304
-    for name in ("bronze_batch", "bronze_stream"):
-        if counts[name] < source_count or counts[name] % source_count:
-            raise AssertionError(
-                f"{name}: expected one or more complete immutable ingestions of "
-                f"{source_count}, got {counts[name]}"
-            )
-    if counts["gold_cube"] <= 0:
-        raise AssertionError("analytical cube is empty")
-    if duplicate_ids:
-        raise AssertionError(f"Silver contains {duplicate_ids} duplicated observation IDs")
-    print(json.dumps({**counts, "duplicate_silver_ids": duplicate_ids}, indent=2))
-    spark.stop()
-
-
 if __name__ == "__main__":
-    main()
+    lakehouse = os.environ["LAKEHOUSE_URI"]
+    profile = Path("data/generated/hcp/hcp_i4166_profile.json")
+    profile_data = json.loads(profile.read_text(encoding="utf-8"))
+    expected = profile_data["row_count"]
+    quality = Path("reports/quality/hcp_i4166_validation.json")
+    report = json.loads(quality.read_text(encoding="utf-8"))
+    assert report["success"] and report["accepted_row_count"] == expected, report
+
+    spark = SparkSession.builder.appName("soukpulse-hcp-check").getOrCreate()
+    spark.sparkContext.setLogLevel("WARN")
+    tables = {
+        "batch": "bronze/hcp_batch",
+        "stream": "bronze/hcp_stream",
+        "silver": "silver/hcp_observations",
+        "trends": "gold/hcp_cpi_trends",
+        "cube": "gold/hcp_cpi_cube",
+        "predictions": "gold/hcp_cpi_predictions",
+    }
+    counts = {}
+    for name, path in tables.items():
+        frame = spark.read.format("delta").load(f"{lakehouse}/{path}")
+        if name in {"batch", "stream", "silver", "trends"}:
+            totals = [F.count("*").alias("rows"), F.countDistinct("observation_id").alias("ids")]
+            if name == "stream":
+                offsets = F.countDistinct("kafka_topic", "kafka_partition", "kafka_offset")
+                totals.append(offsets.alias("offsets"))
+            if name == "silver":
+                pairs = F.countDistinct("observation_id", "ingestion_path")
+                totals.append(pairs.alias("path_ids"))
+            if name == "trends":
+                totals.append(F.count_if(F.col("seen_batch") & F.col("seen_stream")).alias("both"))
+            result = frame.agg(*totals).first().asDict()
+            assert result["ids"] == expected, (name, result)
+            if name == "trends":
+                assert result["rows"] == expected, (name, result)
+            if name == "silver":
+                assert result["rows"] == result["path_ids"] == 2 * expected, (name, result)
+            if name == "stream":
+                assert result["rows"] == result["offsets"], (name, result)
+            if name == "trends":
+                assert result["both"] == expected, (name, result)
+        elif name == "cube":
+            frame.createOrReplaceTempView("hcp_cube")
+            total = spark.sql("SELECT series_count FROM hcp_cube WHERE grouping_id = 7").first()
+            assert total.series_count == expected, total
+            month = profile_data["date_max"]
+            national = spark.sql(
+                """
+                SELECT series_count, min_cpi, max_cpi
+                FROM hcp_cube
+                WHERE grouping_id = 0 AND month = CAST(:month AS DATE)
+                  AND city = 'National' AND category_level = 'overall'
+                """,
+                args={"month": month},
+            ).first()
+            assert national.series_count == 1 and national.min_cpi == national.max_cpi, national
+            result = {
+                "rows": frame.count(), "national_month": month, "national_cpi": national.min_cpi
+            }
+        else:
+            result = {"rows": frame.count()}
+            assert result["rows"] > 0, (name, result)
+        counts[name] = result
+    print(json.dumps(counts, indent=2))
+    spark.stop()

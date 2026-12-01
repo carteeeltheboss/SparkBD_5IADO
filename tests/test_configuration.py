@@ -8,7 +8,6 @@ def test_json_configuration_is_valid() -> None:
         Path("ingestion/connectors/hcp-filepulse.json"),
         Path("ingestion/schemas/price-observation.schema.json"),
         Path("ingestion/schemas/hcp-cpi-observation.schema.json"),
-        Path("spark/quality/expectations/silver_price_observations.json"),
         Path("dashboards/grafana/dashboards/operations-overview.json"),
     ]
     for path in paths:

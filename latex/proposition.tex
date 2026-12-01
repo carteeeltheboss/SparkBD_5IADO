@@ -1,0 +1,41 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=22mm]{geometry}
+\usepackage{microtype,tabularx,booktabs,xcolor}
+\definecolor{ink}{HTML}{164D45}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.38em}
+\pagestyle{empty}
+\newcommand{\topic}[1]{\par\medskip{\large\bfseries #1}\par}
+\begin{document}
+{\color{ink}\LARGE\bfseries SoukPulse}\par
+{\large Suivi de l'indice des prix à la consommation au Maroc}\par
+\textbf{PENDING PROFESSOR VALIDATION} \hfill Échéance du 13 décembre 2026
+
+\topic{Problème métier}
+SoukPulse aide à suivre l'inflation nationale, comparer une division entre villes et repérer les variations récentes. Le tableau métier présente l'IPC et ses variations mensuelles et annuelles.
+
+\topic{Données marocaines et flux}
+Le Haut-Commissariat au Plan fournit les classeurs Excel I4166. Leur lecture donne 318\,304 observations, 19 géographies et 148 catégories entre janvier 2017 et août 2026. L'IPC est une mesure mensuelle de base 100 en 2017. L'accès Geo Data Maroc reste en attente pour les prix de détail en dirhams. FilePulse rejoue l'historique en événements Kafka pour faire la démonstration du traitement en flux.
+
+\topic{Architecture Lambda}
+Spark lit l'historique complet en batch et Spark Structured Streaming traite les messages Kafka. Delta Lake conserve les deux réceptions Bronze. Great Expectations valide les valeurs et Silver déduplique chaque chemin. Gold réconcilie les identifiants et publie les indicateurs ainsi qu'un cube Spark SQL. Airflow, MLflow, Grafana et le tableau métier sont accessibles via Docker Compose.
+
+\topic{Question prédictive et mesures}
+Quel sera l'IPC du mois suivant pour une géographie et une division données ? Spark MLlib est évalué par découpage chronologique et comparé au dernier mois connu. Les mesures sont la MAE et la RMSE en points d'indice. La démonstration suit aussi la couverture des deux chemins, les rejets qualité et le débit Kafka.
+
+\topic{Protection et provenance}
+Les classeurs examinés contiennent des statistiques agrégées sans données personnelles identifiées. Les données brutes et les secrets restent hors Git. L'accès au stockage est contrôlé et la licence de redistribution reste à confirmer.
+
+\topic{Rôles du trinôme}
+\begin{tabularx}{\linewidth}{@{}p{.43\linewidth}X@{}}
+\toprule
+Rôle & Responsabilités proposées \\
+\midrule
+Ingestion, lakehouse et qualité & Kafka Connect, Spark, Delta Lake et Great Expectations. \\
+Analytics et ML & Cube, KPI, prévision chronologique et métriques MLflow. \\
+Orchestration, visualisation et gouvernance & Airflow, tableaux, catalogue et démonstration. \\
+\bottomrule
+\end{tabularx}
+\end{document}

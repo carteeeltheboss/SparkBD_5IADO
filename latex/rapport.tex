@@ -1,0 +1,355 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=24mm]{geometry}
+\usepackage{microtype,booktabs,tabularx,tikz,xcolor,fancyhdr}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink}{HTML}{164D45}
+\definecolor{cloud}{HTML}{EFF6F3}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.6em}
+\linespread{1.12}
+\renewcommand{\arraystretch}{1.25}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small SoukPulse}
+\fancyhead[R]{\small Rapport technique}
+\fancyfoot[R]{\thepage}
+\setlength{\headheight}{14pt}
+\newcommand{\partie}[1]{\clearpage\section{#1}}
+\newcommand{\tech}[1]{\texttt{#1}}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}
+\vspace*{28mm}
+{\large Processus décisionnel Big Data\par}
+\vspace{12mm}
+{\color{ink}\Huge\bfseries SoukPulse\par}
+\vspace{3mm}
+{\LARGE Suivi de l'indice des prix à la consommation au Maroc\par}
+\vspace{7mm}
+{\large Rapport technique du projet\par}
+\vspace{13mm}
+\rule{\linewidth}{.6pt}
+
+Données du Haut-Commissariat au Plan, série I4166
+
+Architecture Lambda avec Kafka Connect, Spark, Delta Lake et Airflow
+
+\textbf{Statut du sujet} \quad PENDING PROFESSOR VALIDATION
+
+\vfill
+Trinôme \hfill Échéance du 13 décembre 2026
+\end{titlepage}
+
+\section*{Résumé}
+SoukPulse met des séries mensuelles de l'indice des prix à la consommation (IPC) à disposition dans un tableau de bord local. Il transforme deux classeurs du Haut-Commissariat au Plan (HCP) en observations datées et les traite par deux chemins. Spark lit l'historique en batch. Kafka Connect rejoue les mêmes observations et Spark Structured Streaming les enregistre dans une seconde table Bronze. Great Expectations vérifie les valeurs des deux chemins. Les tables Gold ne comptent chaque observation économique qu'une fois.
+
+La validation porte sur 318\,304 observations, 19 géographies et 148 catégories de janvier 2017 à août 2026. Le cube Spark SQL fournit 11\,700 cellules. Sur la période de test, le modèle Spark MLlib obtient une erreur absolue moyenne de 1,359 point d'IPC. La référence qui reconduit la dernière valeur connue obtient 0,560 point. La référence est donc préférable sur ce test.
+
+\begingroup
+\small\linespread{1}\selectfont
+\setlength{\parskip}{0pt}
+\tableofcontents
+\endgroup
+
+\partie{Problème métier et indicateurs}
+
+Un analyste qui suit l'inflation doit pouvoir retrouver la tendance nationale, comparer une même division entre plusieurs villes et remettre une variation récente dans son contexte. Des classeurs mensuels suffisent pour une consultation ponctuelle. Une chaîne reproductible permet de vérifier à chaque chargement la période, la couverture et la qualité, puis de publier les mêmes indicateurs dans un format consultable par le trinôme.
+
+La question analytique est de savoir comment l'IPC évolue selon la période, la géographie et la catégorie. Les trois indicateurs métier affichés sont le niveau d'IPC, sa variation depuis le mois précédent et sa variation depuis le même mois de l'année précédente. Un filtre choisit la géographie, puis la catégorie disponible pour celle-ci. L'analyste peut retrouver les six derniers mois dans le tableau sous la courbe et comparer deux géographies en gardant la même division.
+
+La question prédictive porte sur l'IPC du mois suivant pour une géographie et une division connues. L'expérience compare un modèle de gradient boosting à une règle de référence très simple. Les mesures MAE et RMSE sont exprimées en points d'indice. Le résultat permet de décider si le modèle mérite d'être retenu pour la démonstration du cas d'usage.
+
+\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}X@{}}
+\toprule
+Indicateur & Lecture attendue \\
+\midrule
+Niveau de l'IPC & Valeur mensuelle sur la base HCP 100 en 2017. \\
+Variation mensuelle & Taux entre deux mois consécutifs pour une même série. \\
+Variation annuelle & Taux entre deux mois séparés d'un an pour une même série. \\
+Couverture technique & Nombre d'identifiants uniques, présence dans les deux chemins et rejets qualité. \\
+\bottomrule
+\end{tabularx}
+
+Le périmètre Geo Data Maroc reste dépendant de l'accès aux données. L'IPC décrit une évolution d'indice par catégorie et géographie. Le projet ne dispose pas des prix de détail en dirhams ni des poids nécessaires à une décomposition des contributions à l'inflation.
+
+\partie{Sources, couverture et unité}
+
+Le jeu officiel I4166 est fourni sous la forme d'un classeur de données et d'un classeur de métadonnées. Le premier contient une feuille \tech{Data} dont les premières colonnes donnent la géographie et la catégorie. Les autres colonnes correspondent aux mois. Le second donne le libellé et l'unité de l'indicateur. Les fichiers originaux restent dans \path{data/raw/hcp/} sur le poste. Le catalogue conserve leur provenance et l'étape d'import calcule leur empreinte SHA-256.
+
+\begin{tabularx}{\linewidth}{@{}p{.4\linewidth}X@{}}
+\toprule
+Élément & Valeur vérifiée \\
+\midrule
+Période économique & Janvier 2017 à août 2026, soit 116 mois \\
+Géographies & 19, dont le total national \\
+Catégories & 148 codes au niveau global, division, groupe ou classe \\
+Séries observées & 2\,744 couples géographie-catégorie \\
+Observations normalisées & 318\,304 lignes, une par série et par mois \\
+Mesure & IPC, base 100 en 2017 \\
+\bottomrule
+\end{tabularx}
+
+Les chiffres de couverture proviennent du profil d'import. Le produit cartésien des 19 géographies et des 148 catégories peut inclure des combinaisons absentes. Le volume réel est celui des couples rencontrés dans la feuille, multiplié par les 116 mois. La valeur nationale est une série source. Le pipeline ne recrée pas l'IPC national en moyennant les villes.
+
+Le fichier de 74 lignes sous \path{data/samples/} sert au contrôle synthétique de l'infrastructure. Ses prix et ses rejets sont fictifs. Les observations d'entraînement, les indicateurs du tableau métier et les résultats HCP du rapport proviennent des classeurs officiels. Le rejeu republie ce même historique. Il illustre le transport de messages et la reprise par offsets sans augmenter le nombre d'observations économiques indépendantes.
+
+\partie{Choix Lambda et flux de données}
+
+Les deux chemins utilisent la même normalisation des classeurs. Le premier charge un instantané historique avec Spark. Le second transforme le même historique en événements avec FilePulse, Kafka et Spark Structured Streaming. Une fois ces réceptions disponibles, la suite qualité s'applique à leurs valeurs. Silver conserve une copie par chemin et identifiant. Gold fusionne les chemins pour produire les séries métiers, le cube et les données d'entraînement.
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=7mm and 9mm,
+  box/.style={draw=ink,fill=cloud,rounded corners=2pt,align=center,
+              minimum width=31mm,minimum height=10mm,font=\small},
+  link/.style={-{Latex[length=2mm]},thick,draw=ink}
+]
+\node[box] (csv) at (0,0) {HCP Excel et CSV normalisé};
+\node[box] (batch) at (-3.25,-1.35) {Spark batch};
+\node[box] (stream) at (3.25,-1.35) {Kafka Connect, Kafka\\et Spark streaming};
+\node[box] (bb) at (-3.25,-2.75) {Delta Bronze batch};
+\node[box] (bs) at (3.25,-2.75) {Delta Bronze stream};
+\node[box] (gx) at (0,-3.95) {Great Expectations};
+\node[box] (silver) at (0,-5.25) {Delta Silver\\une copie par chemin};
+\node[box] (gold) at (0,-6.55) {Delta Gold\\réconciliation et cube};
+\node[box] (bi) at (-4.45,-6.55) {Tableau métier};
+\node[box] (ml) at (4.45,-6.55) {Spark MLlib\\MLflow};
+\draw[link] (csv.west) -| (batch.north);
+\draw[link] (csv.east) -| (stream.north);
+\draw[link] (batch) -- (bb);
+\draw[link] (stream) -- (bs);
+\draw[link] (bb.south) |- (gx.west);
+\draw[link] (bs.south) |- (gx.east);
+\draw[link] (gx) -- (silver);
+\draw[link] (silver) -- (gold);
+\draw[link] (gold) -- (bi);
+\draw[link] (gold) -- (ml);
+\end{tikzpicture}
+\end{center}
+
+Airflow déclenche les étapes en série. MinIO héberge Delta et les checkpoints Spark. Kafka Exporter publie les métriques du topic vers Prometheus, que Grafana interroge. Ces mesures portent sur le fonctionnement des services.
+
+Lambda convient à l'exercice, qui impose une démonstration du traitement historique et événementiel ainsi que leur réconciliation. Une architecture Kappa traiterait les recalculs par rejeu du journal Kafka. Ici, l'historique de référence existe déjà en classeur et doit rester utilisable par le chemin batch. Le code partagé pour l'identité, la validation et les calculs limite la divergence entre les chemins. L'argument en faveur de Spark est pédagogique, puisque le volume HCP reste modeste pour un traitement distribué.
+
+\partie{Déploiement local et choix techniques}
+
+Docker Compose lance les services sur un poste Windows avec Docker Desktop et WSL2. L'image Airflow contient Python, Spark et Great Expectations. Un master Spark attribue les jobs au worker. Les dépendances JVM locales fournissent Delta Lake, Kafka et l'accès S3A. Le montage du dépôt permet au driver et au worker de lire la même version du code. Les volumes nommés conservent Kafka, MinIO, Airflow, MLflow et l'état de l'observabilité entre deux démarrages.
+
+\begin{tabularx}{\linewidth}{@{}p{.29\linewidth}X@{}}
+\toprule
+Composant & Rôle dans la chaîne \\
+\midrule
+Kafka et Kafka Connect & Journal d'événements et connecteur FilePulse du rejeu. \\
+Spark 3.5.3 et Delta Lake & Traitements batch et streaming, SQL et tables transactionnelles. \\
+MinIO & Stockage objet local des tables et checkpoints. \\
+Airflow 2.10.5 & Ordonnancement des six étapes, tentatives et journaux. \\
+MLflow 2.20.3 & Traçabilité des expériences et métriques. \\
+nginx & Service du tableau métier à partir de fichiers locaux. \\
+Prometheus et Grafana & Mesures de Kafka Exporter et affichage opérationnel. \\
+\bottomrule
+\end{tabularx}
+
+Sur le poste de démonstration, les images et les JAR Spark proviennent du cache local. La commande du README interdit la construction et le téléchargement d'images. Sur un autre poste hors ligne, il faut transférer séparément les images, les JAR et les données autorisées. Le dépôt transporte le code et la petite fixture synthétique.
+
+Les deux petits conteneurs d'initialisation créent les topics et le bucket lors du démarrage. Ils s'arrêtent à la fin de leur commande. Les ports publiés sont accessibles via 127.0.0.1. Les logs Compose ont une rotation locale. La configuration vise un seul poste de démonstration et des exécutions successives avec une capacité Spark limitée.
+
+\partie{Import Excel et Bronze batch}
+
+\path{pipeline/ingest.py} prépare les données communes. Il transpose les colonnes de mois en lignes, traduit les libellés de période, sépare le code de catégorie de son libellé et conserve un profil des deux fichiers. Le CSV résultant est partagé entre les chemins. Une publication atomique par remplacement de fichier évite qu'un lecteur voie un CSV partiellement écrit. Les dates économiques portent le premier jour du mois.
+
+L'identifiant est une empreinte SHA-256 construite à partir du système source, de la géographie normalisée, du code catégorie, du mois économique et de l'unité. L'identifiant reste stable lors d'un rejeu et ne contient ni le canal de réception ni l'heure d'ingestion. Une valeur contradictoire pour le même identifiant provoque une erreur qualité. Une correction officielle de données devra être traitée suivant une règle de version explicite.
+
+\path{pipeline/batch.py} lit le CSV en Spark et conserve la ligne source en JSON dans \path{bronze/hcp_batch}. Il ajoute l'heure de traitement et le fichier source. Les champs Kafka sont vides pour ce chemin. L'empreinte du CSV sert de clé de transaction Delta avec une version fixe. Lorsqu'un fichier identique est présenté de nouveau, la transaction déjà enregistrée empêche un second ajout. Le nom du fichier physique et le nombre de réceptions historiques restent vérifiables dans Bronze.
+
+\begin{tabularx}{\linewidth}{@{}p{.31\linewidth}X@{}}
+\toprule
+Champ & Signification \\
+\midrule
+\tech{observation\_id} & Clé économique calculée avant la séparation des chemins. \\
+\tech{observation\_date} & Mois publié par le HCP. \\
+\tech{ingested\_at} & Date de réception ou de traitement selon le canal. \\
+\tech{raw\_record} & Représentation source reçue par le job Bronze. \\
+\bottomrule
+\end{tabularx}
+
+Cette distinction entre date économique et date technique évite de transformer une arrivée récente de messages en observation récente de l'inflation.
+
+\partie{Kafka Connect et Bronze streaming}
+
+\path{pipeline/stream.py} contrôle la configuration du connecteur Kafka Connect. FilePulse surveille \path{data/replay/hcp/ready/}. Le fichier préparé est d'abord copié hors du répertoire observé puis déplacé d'un seul geste. Un nom dérivé de son empreinte permet de reconnaître un rejeu terminé. FilePulse lit le CSV, transforme chaque ligne et publie sur \path{morocco.hcp.cpi.raw}. Les nouveaux événements portent la classification \tech{HISTORICAL\_REPLAY\_NOT\_LIVE}.
+
+Spark Structured Streaming lit les messages Kafka, conserve leur corps et extrait les champs attendus. Dans \path{bronze/hcp_stream}, le triplet topic, partition et offset permet d'identifier une réception Kafka. L'horodatage du message reste distinct du mois économique. En mode Airflow, la requête traite les données disponibles au démarrage puis se termine. Un mode continu est prévu pour observer les arrivées pendant une séance technique.
+
+Le checkpoint contient la progression de la requête et permet de repartir du premier offset encore à traiter. Chaque écriture Delta reçoit le chemin du checkpoint comme identifiant d'application et l'identifiant du micro-lot comme version de transaction. Si Spark rejoue un micro-lot après une interruption, la table peut reconnaître une transaction déjà terminée. La même donnée métier peut apparaître plusieurs fois dans des réceptions différentes. Gold utilise son identifiant stable pour éviter le double comptage.
+
+Le connecteur déplace le fichier dans \path{finished/} lorsque le traitement aboutit. Un fichier envoyé dans \path{finished/failed/} ou absent après le délai d'attente fait échouer la tâche Airflow. Le tableau Grafana montre l'évolution des offsets et le débit du rejeu. Après rattrapage, un débit proche de zéro est attendu. La fraîcheur du HCP se lit dans la période du classeur et non dans l'heure du dernier message Kafka.
+
+\partie{Validation et quarantaine avec Great Expectations}
+
+\path{pipeline/clean.py} charge les deux tables Bronze, harmonise les champs et convertit l'IPC en nombre ainsi que le mois en date. Il compare les valeurs métier distinctes. Les répétitions identiques issues du batch ou du rejeu n'entraînent pas de rejet. Deux lignes partageant un identifiant mais donnant des valeurs différentes sont examinées comme deux valeurs distinctes. Cette distinction évite de masquer une divergence lors de la déduplication.
+
+La suite Great Expectations contrôle la présence des valeurs, le format de l'identifiant et de la date, la positivité et la finitude de l'indice, les niveaux de catégorie, l'année de base, l'unité et la source. Elle exige un jeu non vide, des identifiants uniques parmi les valeurs distinctes et un seul fait par couple géographie-catégorie pour un mois. Le rapport JSON conserve le résultat par règle. En cas de rejet, les index remontés par la suite servent à écrire les lignes concernées en CSV.
+
+\begin{tabularx}{\linewidth}{@{}p{.36\linewidth}X@{}}
+\toprule
+Entrée & Comportement attendu \\
+\midrule
+IPC vide ou illisible & Valeur nulle après conversion, contrôle de présence en échec. \\
+Indice négatif ou infini & Contrôle numérique en échec. \\
+Deux copies identiques & Une seule valeur à valider, provenance conservée par chemin. \\
+Deux valeurs pour un même ID & Échec de la suite et quarantaine des faits concernés. \\
+\bottomrule
+\end{tabularx}
+
+Le jeu HCP a donné 318\,304 valeurs distinctes acceptées et zéro rejet. Des tests injectent des anomalies sans modifier les classeurs officiels. Un échec empêche l'écriture de Silver et bloque les étapes aval du DAG. Les étapes Gold et ML doivent être relancées lorsque la cause du rejet a été corrigée.
+
+La validation transfère seulement la projection métier à pandas après regroupement dans Spark. Cela convient à la taille et à la mémoire du poste utilisé. Un jeu nettement plus grand obligerait à revoir ce point.
+
+\partie{Silver et réconciliation en Gold}
+
+Après validation, Silver conserve une ligne par couple formé par le chemin et l'identifiant économique. Une fenêtre Spark trie les réceptions d'un même couple par horodatage, partition et offset, puis garde la première. Silver suffit ainsi à examiner séparément les deux chemins. Les champs typés restent réutilisables pour les calculs.
+
+\path{pipeline/analytics.py} ouvre Silver dans Spark SQL. Il partitionne les lignes par identifiant, calcule la présence batch et stream et retient une ligne par identifiant, avec priorité au batch. La cohérence des valeurs entre les deux chemins a déjà été vérifiée. La table de tendances Gold contient les deux indicateurs de présence. Un contrôle peut donc démontrer la réconciliation par objet et par source.
+
+\begin{tabularx}{\linewidth}{@{}p{.51\linewidth}X@{}}
+\toprule
+Contrôle & Résultat HCP \\
+\midrule
+Valeurs distinctes acceptées par Great Expectations & 318\,304 \\
+Couples chemin-identifiant uniques en Silver & 636\,608 \\
+Identifiants uniques dans les tendances Gold & 318\,304 \\
+Identifiants Gold présents dans les deux chemins & 318\,304 \\
+Cellules du cube & 11\,700 \\
+Prédictions de test & 2\,964 \\
+\bottomrule
+\end{tabularx}
+
+Les tables Bronze conservent des réceptions de vérifications antérieures. Le journal de validation distingue ces volumes des observations uniques. Le contrôle de la réexécution compare les deux compteurs Bronze, les offsets et les résultats Gold sur deux passages du même fichier. Une relance peut produire un nouveau run MLflow sans changer les faits analytiques.
+
+La priorité batch en Gold rend la provenance de la ligne choisie prévisible. Les tables sont recalculées à partir de Silver. La réconciliation se fait avant les fenêtres de variation et la construction du cube. Cela évite à une même mesure d'avoir deux poids dans un agrégat ou deux positions dans l'historique d'une série.
+
+\partie{Cube Spark SQL et indicateurs}
+
+La table \path{gold/hcp_cpi_trends} porte un fait par mois, géographie et catégorie. Spark SQL partitionne les fenêtres par géographie et code de catégorie. Les fonctions \tech{LAG} retrouvent les valeurs précédentes à un et douze rangs. Le calcul vérifie que les périodes correspondent bien au mois ou à l'année attendus. Une comparaison sans période de référence produit une valeur nulle. Les taux sont calculés suivant la formule
+\[
+  100 \left(\frac{\mathrm{IPC}_{t}}{\mathrm{IPC}_{t-k}}-1\right),
+  \qquad k\in\{1, 12\}.
+\]
+
+Le cube utilise \tech{GROUP BY CUBE} sur le mois, la géographie et le niveau de catégorie. Ses mesures sont le nombre de faits, le minimum, le maximum et la moyenne descriptive non pondérée. \tech{GROUPING\_ID} distingue les cellules détaillées des sous-totaux. Les lignes avec des dimensions nulles correspondent aux niveaux d'agrégation. La moyenne du cube sert à l'exploration technique. Elle mélange potentiellement plusieurs séries et ne représente pas un indice économique officiel.
+
+\begin{verbatim}
+SELECT series_count, min_cpi, max_cpi
+FROM hcp_cube
+WHERE grouping_id = 0
+  AND month = DATE '2026-08-01'
+  AND city = 'National'
+  AND category_level = 'overall';
+\end{verbatim}
+
+Cette cellule correspond à un fait, avec un minimum et un maximum de 119,6 points d'IPC. L'indice national global affiché pour août 2026 vaut également 119,6. La variation mensuelle est d'environ \(+0{,}76\,\%\) et la variation annuelle de \(-0{,}33\,\%\). Ces trois valeurs se vérifient dans l'export Gold utilisé par le tableau métier. Le contrôle Spark vérifie aussi que le total général du cube retrouve le nombre de faits uniques.
+
+\partie{Prévision avec Spark MLlib}
+
+\path{pipeline/train.py} s'appuie sur la table Gold réconciliée. Le périmètre comprend les séries globales et par division, pour 19 géographies. Pour prédire le mois suivant, le modèle exploite les valeurs déjà disponibles au mois courant. Les variables incluent les retards à 1, 2, 3 et 12 mois, les moyennes mobiles sur 3 et 12 mois, une représentation cyclique du mois et les identifiants encodés de géographie et de catégorie. Les lignes doivent disposer d'un historique continu pour les retards utilisés.
+
+Le jeu est séparé chronologiquement selon le mois cible. L'entraînement va jusqu'à août 2024, la validation de septembre 2024 à août 2025 et le test de septembre 2025 à août 2026. Le modèle est ajusté sur la partie d'entraînement. La référence prend l'IPC du dernier mois observé. Chaque prédiction du test est comparée à la valeur effective du mois cible. MAE mesure l'erreur absolue moyenne et RMSE donne davantage de poids aux grandes erreurs.
+
+\begin{tabularx}{\linewidth}{@{}Xrr@{}}
+\toprule
+Approche & MAE test & RMSE test \\
+\midrule
+Gradient boosting Spark MLlib & 1,359 & 2,492 \\
+Dernier mois observé & \textbf{0,560} & \textbf{1,391} \\
+\bottomrule
+\end{tabularx}
+
+Les deux mesures sont exprimées en points d'IPC. La comparaison s'appuie sur 2\,964 prédictions de test. Les résultats favorisent la référence du dernier mois. Le GBT reste une démonstration de la chaîne d'apprentissage et de son évaluation. Les mesures agrègent des séries liées entre elles et ne démontrent pas une fiabilité sur des ruptures économiques ou sur des données ultérieures.
+
+Le modèle est enregistré dans MinIO. Le jeu de prédictions Gold conserve cible, prédiction et référence. MLflow enregistre les dates de séparation, l'algorithme, les tailles d'échantillons, les mesures de test et celles de validation.
+
+\partie{Airflow et traçabilité de l'expérience}
+
+Le DAG \tech{soukpulse\_batch\_pipeline} déclenche les six commandes dans l'ordre. L'utilisateur peut le lancer dans l'interface Airflow ou avec le mode de validation en console. Le DAG est manuel et accepte un seul run actif dans l'ordonnanceur. Chaque étape s'appuie sur les sorties de la précédente.
+
+\begin{tabularx}{\linewidth}{@{}p{.34\linewidth}X@{}}
+\toprule
+Tâche & Résultat vérifiable \\
+\midrule
+\tech{read\_excel} & CSV normalisé et profil sourcé. \\
+\tech{batch\_to\_bronze} & Réceptions historiques dans Delta. \\
+\tech{kafka\_to\_bronze} & Rejeu FilePulse et progression Spark dans le checkpoint. \\
+\tech{validate\_and\_clean} & Rapport Great Expectations, quarantaine éventuelle, Silver. \\
+\tech{build\_gold} & Tendances réconciliées, cube et données du tableau métier. \\
+\tech{train\_and\_evaluate} & Prédictions, modèle et run MLflow. \\
+\bottomrule
+\end{tabularx}
+
+Les retours d'erreur des scripts sont transmis par les opérateurs Bash. Chaque tâche dispose d'une nouvelle tentative après trente secondes. Lorsqu'une règle de qualité échoue, le rapport explique l'échec et la publication aval s'arrête. Les étapes batch et stream peuvent reprendre sans dupliquer les transactions déjà enregistrées.
+
+MLflow utilise une base SQLite sur un volume persistant. Son interface sur le port 5000 montre l'expérience \tech{soukpulse-hcp-cpi}. On peut ouvrir un run terminé, lire les paramètres du découpage temporel et comparer les métriques du modèle et de la référence. Le stockage Delta conserve les prédictions ligne par ligne pour les vérifications. La base de suivi conserve les essais successifs, y compris ceux d'une relance volontaire du DAG. Le journal de validation donne l'identifiant du run contrôlé et le temps mesuré sur le poste.
+
+\partie{Tableau métier et suivi opérationnel}
+
+Le tableau métier servi sur le port 8089 consomme un export JSON produit par le job Gold. Il expose 247 séries globales ou de division, parmi les 19 géographies. La géographie nationale et la catégorie générale sont sélectionnées à l'ouverture quand elles sont disponibles. Les filtres changent le graphe, l'IPC courant, les deux variations et les six derniers mois. Le nombre de points de la série nationale générale est de 116. Les données de groupes et de classes restent présentes dans Gold et dans les agrégations SQL.
+
+La page explique la base de l'indice et affiche le mois des données. Elle charge les résultats depuis la même origine que la page. Le serveur nginx sert les fichiers en lecture seule et l'export est remplacé atomiquement. Cette restitution légère répond à l'option de tableau équivalent prévue dans le cahier des charges. Elle est adaptée à la consultation locale et ne comporte pas d'éditeur de graphiques.
+
+Grafana affiche le nombre de brokers visibles, la somme des offsets du topic HCP et le débit calculé à partir de leurs variations. Le tableau se rafraîchit toutes les quinze secondes. Une montée des offsets indique l'arrivée de messages. Un débit proche de zéro après le rejeu indique que Kafka ne reçoit plus de messages sur ce topic. Pour une démonstration après chargement, la plage temporelle peut être étendue au créneau de rejeu conservé dans Prometheus.
+
+\begin{tabularx}{\linewidth}{@{}p{.36\linewidth}X@{}}
+\toprule
+Interface & Vérification de soutenance \\
+\midrule
+Tableau métier, 8089 & Comparer l'IPC et les variations après changement de filtre. \\
+Grafana, 3000 & Lire les offsets et le débit. \\
+MLflow, 5000 & Comparer le GBT et le dernier mois. \\
+Airflow, 8088 & Lire l'ordre des tâches, statuts et journaux de qualité. \\
+\bottomrule
+\end{tabularx}
+
+\partie{Catalogue, sécurité et RGPD}
+
+Le catalogue versionné \path{catalog/datasets.yml} décrit la source, sa couverture, les schémas, les chemins Delta et le lignage. Les contrats JSON complètent les types et les unités. Une entrée indique où la transformation est définie et quelle table ou interface consomme le résultat. Le catalogue peut être lu sans service additionnel. Les termes de diffusion des classeurs et l'acceptation du format par le professeur restent à confirmer.
+
+Les fichiers étudiés décrivent des séries par géographie et catégorie. L'inspection n'a pas identifié de noms, adresses, identifiants personnels ou lignes relatives à des personnes. Les données présentes sont donc des statistiques agrégées dans le périmètre étudié. Si une future source contient des données personnelles, son traitement doit être arrêté avant diffusion jusqu'à ce que finalité, base applicable, minimisation, durée de conservation et accès soient vérifiés.
+
+Les services se trouvent sur le réseau Docker. Les ports publiés n'écoutent que localement. MinIO refuse la liste anonyme du bucket. Les identifiants existants restent dans la configuration locale et le dépôt ne fournit que des valeurs de démonstration. Le fichier d'environnement réel et les données brutes sont ignorés par Git. Les montages du code et du site sont en lecture seule, avec des répertoires de sortie dédiés.
+
+\begin{tabularx}{\linewidth}{@{}p{.34\linewidth}X@{}}
+\toprule
+Élément & Conservation \\
+\midrule
+Classeurs et provenance & Réservés au poste tant que les conditions de diffusion restent à vérifier. \\
+Bronze et checkpoints & Conservés dans MinIO pour preuve et reprise. \\
+Métriques opérationnelles & Rétention Prometheus de sept jours. \\
+Secrets de configuration & Fournis localement par l'environnement et exclus de Git. \\
+\bottomrule
+\end{tabularx}
+
+Le projet est déployé dans un contexte local. Les utilisateurs ayant accès au poste peuvent accéder aux services et les connexions utilisent HTTP. Le rapport ne prétend pas établir une conformité juridique pour une nouvelle source ou un déploiement public.
+
+\partie{Validation, limites et reproduction}
+
+Les contrôles du dépôt couvrent le profil HCP, l'identité stable, les règles de qualité, les rejets et la fixture synthétique. La validation en Docker vérifie l'exécution du DAG, les deux chemins Bronze, l'unicité des offsets et la réconciliation dans Gold. Le contrôle d'intégration interroge également le cube et la table de prédictions. La répétition du DAG avec le même fichier permet d'observer l'idempotence de l'ingestion. L'absence de nouvelles réceptions ne dispense pas de recalculer les résultats lorsque le DAG est relancé.
+
+La fixture indépendante démontre que la chaîne synthétique existante reste utilisable avec 74 lignes reçues par canal, quatre rejets et 72 observations finales. Les contrôles HTTP du tableau métier vérifient les séries Gold publiées. Les contrôles de navigateur, les identifiants des runs et les résultats par étape sont consignés dans le journal. Compose, Ruff, pytest et la compilation Python complètent les vérifications d'exécution.
+
+\begin{tabularx}{\linewidth}{@{}p{.31\linewidth}X@{}}
+\toprule
+Limite & Conséquence pour l'interprétation \\
+\midrule
+Rejeu mensuel & Le temps réel concerne le passage des messages et les mesures techniques. \\
+Données agrégées & Prix de détail et contributions pondérées restent hors du périmètre HCP. \\
+Comparaison prédictive & Le dernier mois est la référence la plus précise du test. \\
+Échelle locale & Les temps mesurés décrivent le poste de démonstration. \\
+\bottomrule
+\end{tabularx}
+
+\textbf{Sources de vérification.} Cahier des charges original dans \path{docs/reference/}. Profil HCP produit à partir des classeurs I4166. Les résultats d'exécution et le détail des contrôles figurent dans \path{docs/validation-log.md}. La matrice \path{docs/requirements-traceability.md} relie chaque exigence à sa preuve. Le scénario PowerShell se trouve dans \path{docs/demo.md}.
+
+Le sujet, l'usage du rejeu comme source en flux et le format du catalogue sont soumis à la validation du professeur. L'accès Geo Data Maroc reste en attente. La démonstration présente le périmètre HCP mesuré sur ce poste.
+\end{document}

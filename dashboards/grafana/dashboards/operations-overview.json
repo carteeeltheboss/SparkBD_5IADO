@@ -12,9 +12,9 @@
     },
     {
       "type": "timeseries",
-      "title": "Kafka consumer lag (live infrastructure)",
+      "title": "HCP replay events per second (Kafka)",
       "datasource": {"type": "prometheus", "uid": "soukpulse-prometheus"},
-      "targets": [{"expr": "sum(kafka_consumergroup_lag) by (consumergroup, topic)", "refId": "A"}],
+      "targets": [{"expr": "clamp_min(sum(deriv(kafka_topic_partition_current_offset{topic=\"morocco.hcp.cpi.raw\"}[2m])), 0)", "refId": "A"}],
       "gridPos": {"h": 8, "w": 16, "x": 8, "y": 0}
     },
     {
@@ -30,7 +30,8 @@
   "templating": {"list": []},
   "time": {"from": "now-1h", "to": "now"},
   "timezone": "browser",
-  "title": "SoukPulse Operations — Development",
+  "title": "SoukPulse Operations",
   "uid": "soukpulse-ops",
-  "version": 1
+  "refresh": "15s",
+  "version": 2
 }

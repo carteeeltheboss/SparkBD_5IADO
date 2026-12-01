@@ -1,0 +1,177 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{Madrid}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{booktabs,tabularx}
+\definecolor{souk}{HTML}{164D45}
+\setbeamercolor{structure}{fg=souk}
+\setbeamertemplate{navigation symbols}{}
+\title[SoukPulse]{SoukPulse}
+\subtitle{Suivi de l'indice des prix à la consommation au Maroc}
+\author[Trinôme]{Projet Processus décisionnel Big Data}
+\date{Décembre 2026}
+\begin{document}
+
+\begin{frame}
+\titlepage
+\centering\small PENDING PROFESSOR VALIDATION
+\end{frame}
+
+\begin{frame}{L'évolution de l'IPC au Maroc}
+\Large Comment évolue l'IPC d'un mois à l'autre selon la ville et la division ?
+\medskip
+
+\normalsize
+\begin{itemize}
+\item Suivre l'indice national et les séries locales.
+\item Comparer les variations mensuelles et annuelles.
+\item Tester une prévision à un mois avec une référence simple.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Les données officielles du HCP}
+\begin{columns}[T]
+\column{.55\textwidth}
+{\Huge\color{souk}\textbf{318\,304}}\par
+\medskip observations uniques de la série I4166
+\column{.40\textwidth}
+\begin{itemize}
+\item 19 géographies
+\item 148 catégories
+\item Janvier 2017 à août 2026
+\end{itemize}
+\end{columns}
+\bigskip
+\textbf{Unité} \quad IPC mensuel, base 100 en 2017. Les prix en dirhams relèvent d'une autre source.
+\end{frame}
+
+\begin{frame}{Deux chemins d'ingestion Lambda}
+\begin{tabularx}{\textwidth}{@{}p{.2\textwidth}XX@{}}
+\toprule
+Source commune & Historique batch & Rejeu événementiel \\
+\midrule
+CSV issu du HCP & Spark batch & FilePulse, Kafka et Spark Structured Streaming \\
+Réception & Bronze batch & Bronze stream avec checkpoint \\
+\bottomrule
+\end{tabularx}
+
+\bigskip
+\centering
+{\large Bronze des deux chemins \(\longrightarrow\) Great Expectations \(\longrightarrow\) Silver}\\[2mm]
+{\large Gold réconcilie les deux chemins par identifiant économique.}
+\end{frame}
+
+\begin{frame}{Contrôles qualité et réconciliation}
+\begin{tabularx}{\textwidth}{@{}Xr@{}}
+\toprule
+Résultat & Nombre \\
+\midrule
+Observations distinctes validées par Great Expectations & 318\,304 \\
+Rejets sur le jeu officiel & 0 \\
+Couples chemin-identifiant uniques dans Silver & 636\,608 \\
+Observations dans Gold, toutes présentes sur les deux chemins & 318\,304 \\
+\bottomrule
+\end{tabularx}
+
+\bigskip
+Une valeur contradictoire pour un même identifiant bloque Silver et déclenche la quarantaine.
+\end{frame}
+
+\begin{frame}{Cube Spark SQL et indicateurs}
+\begin{columns}[T]
+\column{.53\textwidth}
+\textbf{11\,700 cellules de cube}
+\begin{itemize}
+\item Mois, géographie et niveau de catégorie
+\item Nombre, minimum, maximum et moyenne descriptive
+\item Sous-totaux obtenus avec \texttt{GROUP BY CUBE}
+\end{itemize}
+\column{.42\textwidth}
+\textbf{IPC national en août 2026}
+\begin{itemize}
+\item Indice de 119,6
+\item Variation mensuelle de \(+0{,}76\,\%\)
+\item Variation annuelle de \(-0{,}33\,\%\)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Évaluation chronologique du modèle}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Période & Usage \\
+\midrule
+Jusqu'à août 2024 & Ajuster le GBT de Spark MLlib. \\
+Sept. 2024 à août 2025 & Mesurer l'erreur de validation. \\
+Sept. 2025 à août 2026 & Comparer les approches sur 2\,964 prédictions. \\
+\bottomrule
+\end{tabularx}
+
+\bigskip
+Les variables utilisent l'IPC déjà observé, des retards, des moyennes mobiles et le mois cible.
+\end{frame}
+
+\begin{frame}{Le dernier mois est la référence la plus précise}
+\begin{tabularx}{\textwidth}{@{}Xrr@{}}
+\toprule
+Approche & MAE test & RMSE test \\
+\midrule
+Spark MLlib, gradient boosting & 1,359 & 2,492 \\
+Dernier mois observé & \textbf{0,560} & \textbf{1,391} \\
+\bottomrule
+\end{tabularx}
+
+\bigskip
+Les erreurs sont exprimées en points d'IPC. MLflow conserve les paramètres et les métriques des deux approches.
+\end{frame}
+
+\begin{frame}{Airflow et reprise des traitements}
+\begin{enumerate}
+\item Lire Excel et alimenter Bronze batch.
+\item Récupérer les événements Kafka en Bronze stream.
+\item Valider, préparer Silver et réconcilier Gold.
+\item Évaluer le modèle et enregistrer le run MLflow.
+\end{enumerate}
+
+\medskip
+Le checkpoint Spark et les transactions Delta protègent contre les doublons à la relance.
+\end{frame}
+
+\begin{frame}{Tableau métier et suivi Kafka}
+\begin{columns}[T]
+\column{.48\textwidth}
+\textbf{Tableau métier, port 8089}
+\begin{itemize}
+\item 247 séries issues de Gold
+\item Filtres par géographie et catégorie
+\item Courbe et variations de l'IPC
+\end{itemize}
+\column{.48\textwidth}
+\textbf{Grafana, port 3000}
+\begin{itemize}
+\item Brokers et offsets Kafka
+\item Débit des messages rejoués
+\item Rafraîchissement à 15 secondes
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Provenance, sécurité et limites}
+\begin{itemize}
+\item Catalogue Git avec schémas, provenance et lignage.
+\item Statistiques HCP agrégées sans données personnelles identifiées.
+\item Ports locaux et stockage MinIO sans accès anonyme.
+\item Rejeu de l'historique, avec activité technique en temps réel.
+\item Validation professorale et accès Geo Data Maroc en attente.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Séquence de démonstration}
+\begin{enumerate}
+\item Airflow sur \texttt{localhost:8088}. Suivre les deux ingestions et les contrôles.
+\item Tableau métier sur \texttt{localhost:8089}. Comparer deux géographies.
+\item Grafana sur \texttt{localhost:3000}. Lire les offsets et le débit du rejeu.
+\item MLflow sur \texttt{localhost:5000}. Comparer le modèle au dernier mois.
+\end{enumerate}
+\end{frame}
+\end{document}

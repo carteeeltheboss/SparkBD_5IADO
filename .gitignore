@@ -40,4 +40,14 @@ tmp/
 reports/profiles/*.json
 !reports/profiles/.gitkeep
 reports/quality/*.json
+reports/quality/*.csv
 reports/ml/*.json
+
+# LaTeX intermediates. Deliverable PDFs and sources stay versioned.
+/latex/*.aux
+/latex/*.log
+/latex/*.nav
+/latex/*.out
+/latex/*.snm
+/latex/*.toc
+/latex/*.synctex.gz
