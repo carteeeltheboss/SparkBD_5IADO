@@ -198,206 +198,422 @@
     \fi
   \end{tikzpicture}%
 }
+% Visual vocabulary for the examples and charts in the pipeline.
+\definecolor{batchblue}{HTML}{254F8B}
+\definecolor{streamviolet}{HTML}{68438B}
+\definecolor{goldgreen}{HTML}{117563}
+\definecolor{ink}{HTML}{253344}
+\definecolor{bronzeorange}{HTML}{A85A25}
+\newcommand{\outil}[1]{\noindent{\small\textcolor{batchblue}{\textbf{Outils}}\enspace #1}\par\medskip}
+\newcommand{\exempleid}{\texttt{bef07e5a\ldots}}
+\tikzset{
+  receipt/.style={draw=ink!20,fill=white,rounded corners=4pt,inner sep=8pt,
+                  align=left,font=\small},
+  endpoint/.style={component,draw=ink!30,font=\small\bfseries,minimum height=1cm},
+  wire/.style={-{Latex[length=2.5mm]},very thick,draw=ink!70}
+}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
 \end{frame}
 
-\begin{frame}{Sommaire}
-  \tableofcontents
-\end{frame}
-
-\section{Question et données}
-
 \begin{frame}{L'évolution de l'IPC au Maroc}
-\begin{alertblock}{Question centrale}
-Comment évolue l'IPC d'un mois à l'autre selon la ville et la division ?
-\end{alertblock}
-\medskip
-
-\begin{itemize}
-\item Suivre l'indice national et les séries locales.
-\item Comparer les variations mensuelles et annuelles.
-\item Tester une prévision à un mois avec une référence simple.
-\end{itemize}
+  \begin{alertblock}{Question centrale}
+    Comment l'indice des prix à la consommation évolue-t-il selon la ville et la catégorie ?
+  \end{alertblock}
+  \begin{columns}[T,onlytextwidth]
+    \column{.51\textwidth}
+    \begin{block}{Le jeu officiel du HCP}
+      I4166, janvier 2017 à août 2026.\\
+      \textbf{318\,304} observations, \textbf{19} géographies et \textbf{148} catégories.
+    \end{block}
+    \column{.45\textwidth}
+    \begin{block}{Les résultats à produire}
+      Comparer les variations mensuelles et annuelles, puis évaluer une prévision à un mois.
+    \end{block}
+  \end{columns}
+  \medskip
+  L'IPC est un indice mensuel de base 100 en 2017. Un IPC de 119,6 correspond
+  à un niveau de prix supérieur de 19,6~\% à celui de la base.
 \end{frame}
 
-\begin{frame}{Les données officielles du HCP}
-\begin{columns}[T]
-\column{.55\textwidth}
-{\Huge\color{blue!65!black}\textbf{318\,304}}\par
-\medskip observations uniques de la série I4166
-\column{.40\textwidth}
-\begin{itemize}
-\item 19 géographies
-\item 148 catégories
-\item Janvier 2017 à août 2026
-\end{itemize}
-\end{columns}
-\bigskip
-\textbf{Unité} \quad IPC mensuel, base 100 en 2017. Les prix en dirhams relèvent d'une autre source.
+\section{Exploration des données}
+
+\begin{frame}{Qualité et structure du jeu HCP}
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north east,xshift=-.46cm,yshift=-.18cm] at (current page.north east) {%
+      {\setbeamercolor{button}{bg=blue!65!black,fg=white}%
+      \hyperlink{pipeline-start}{\beamerbutton{\strut SKIP}}}%
+    };
+  \end{tikzpicture}
+  \begin{columns}[c,onlytextwidth]
+    \column{.44\textwidth}
+    \begin{block}{Qu'est-ce qu'une observation ?}
+      Une géographie, une catégorie, un mois et une valeur d'IPC.
+      \medskip
+
+      \textbf{2\,744 séries} de \textbf{116 mois} donnent \textbf{318\,304 observations}.
+    \end{block}
+    \column{.52\textwidth}
+    \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xr@{}}
+      \toprule
+      Contrôles du notebook & Résultat \\
+      \midrule
+      Valeurs manquantes ou illisibles & 0 \\
+      Valeurs infinies ou non positives & 0 \\
+      Doublons par géographie, catégorie et mois & 0 \\
+      Mois manquants dans une série & 0 \\
+      \bottomrule
+    \end{tabularx}
+  \end{columns}
+  \medskip
+  On vérifie d'abord que les séries sont complètes, puis on regarde quelles catégories existent selon la géographie.
 \end{frame}
 
-\begin{frame}{Couverture des données par géographie}
-\begin{columns}[c,onlytextwidth]
-  \column{.66\textwidth}
-  \centering
-  \includegraphics[width=\linewidth]{\FigureDir 05_matrice_couverture.png}
-  {\scriptsize Analyse exploratoire des données HCP I4166\par}
-  \column{.30\textwidth}
-  \begin{block}{68 séries absentes}
-    Sur 2\,812 combinaisons possibles de géographie et de catégorie.
-  \end{block}
-  Les séries présentes couvrent toutes les \textbf{116 périodes mensuelles}.
-\end{columns}
+\begin{frame}{Couverture et répartition des observations}
+  \begin{columns}[c,onlytextwidth]
+    \column{.54\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{\FigureDir 05_matrice_couverture.png}\par
+    {\scriptsize Le gris indique les séries absentes.\par}
+    \column{.43\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{\FigureDir 04_repartition_niveaux_ipc.png}\par
+    {\scriptsize Parts des observations par niveau.\par}
+  \end{columns}
+  \par\vspace{.30cm}
+  \begin{columns}[T,onlytextwidth]
+    \column{.54\textwidth}
+    \small \textbf{68 sur 2\,812} combinaisons sont absentes. Dakhla a la couverture la plus basse avec 130 catégories sur 148.
+    \column{.43\textwidth}
+    \small Les classes détaillées représentent \textbf{61,8~\%} des lignes. Cette proportion mesure leur présence dans le fichier.
+  \end{columns}
 \end{frame}
 
-\section{Traitement et indicateurs}
+\begin{frame}{Tendance nationale et écarts entre villes}
+  \begin{columns}[c,onlytextwidth]
+    \column{.52\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{\FigureDir 01_tendance_nationale.png}
+    \column{.45\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{\FigureDir 02_inflation_par_geographie.png}
+  \end{columns}
+  \par\vspace{.12cm}
+  \begin{columns}[T,onlytextwidth]
+    \column{.52\textwidth}
+    \small \textbf{National, août 2026.} IPC de 119,6, soit \(+0{,}76\,\%\) sur un mois et \(-0{,}33\,\%\) sur un an. Le pic annuel est de \(+10{,}08\,\%\) en février 2023.
+    \column{.45\textwidth}
+    \small \textbf{Comparaison sur 12 mois.} En août 2026, l'IPC général varie de \(-2{,}09\,\%\) à Al Hoceima à \(+1{,}85\,\%\) à Oujda.
+  \end{columns}
+\end{frame}
 
-\begin{frame}{Deux chemins d'ingestion Lambda}
-  \slidepurpose{Suivre une observation dans les deux chemins}{Ingestion et réconciliation}
-  \tikzsolutionfigure{
+\begin{frame}{Dispersion des variations par division}
+  \begin{columns}[c,onlytextwidth]
+    \column{.63\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{\FigureDir 06_boites_divisions_nationales.png}
+    \column{.34\textwidth}
+    \small
+    \begin{block}{Lire la boîte à moustaches}
+      Le trait montre la médiane. La boîte contient les 50~\% de valeurs du milieu. Les points isolés sont des variations à examiner.
+    \end{block}
+    \begin{itemize}
+      \item Alimentation \textbf{1,67} point de pourcentage entre les deux quartiles.
+      \item Transport \textbf{1,15} point de pourcentage.
+    \end{itemize}
+  \end{columns}
+  \smallskip
+  {\footnotesize Sur la période étudiée, avril a la médiane mensuelle nationale la plus élevée
+  (\(+0{,}54\,\%\)). Dans le notebook, les corrélations montrent quelles divisions évoluent ensemble.}
+\end{frame}
+
+\section{Parcours des données}
+
+\begin{frame}[label=pipeline-start]{1. D'une cellule Excel à une observation}
+  \outil{Python, pandas et openpyxl}
+  \begin{columns}[c,onlytextwidth]
+    \column{.42\textwidth}
+    \begin{block}{Avant · Classeur du HCP}
+      \small Rabat, produits alimentaires, code \texttt{01}.
+      \medskip
+
+      \begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+        \toprule
+        & Juin & Juil. & Août \\
+        \midrule
+        IPC 2026 & 125,6 & 122,6 & \textbf{123,2} \\
+        \bottomrule
+      \end{tabularx}
+    \end{block}
+    \column{.11\textwidth}
+    \centering
     \begin{tikzpicture}
-      \node[component,fill=blue!12] (input) at (0,0) {CSV issu\\du HCP};
-      \node[component,fill=blue!12] (batch) at (2.78,1.15) {Historique\\Spark batch};
-      \node[component,fill=violet!12] (stream) at (2.78,-1.15) {FilePulse et Kafka\\Spark Structured\\Streaming};
-      \node[datastore,fill=orange!14] (bb) at (5.65,1.15) {Bronze\\batch};
-      \node[datastore,fill=orange!14] (bs) at (5.65,-1.15) {Bronze\\stream};
-      \node[component,fill=blue!12] (gx) at (8.05,0) {Great\\Expectations};
-      \node[datastore,fill=black!8] (silver) at (10.4,0) {Silver};
-      \node[result] (gold) at (12.85,0) {Gold\\IPC réconcilié};
-      \draw[flow] (input.east) -- ++(.23,0) |- (batch.west);
-      \draw[flow] (input.east) -- ++(.23,0) |- (stream.west);
-      \draw[flow] (batch) -- (bb);
-      \draw[flow] (stream) -- (bs);
-      \draw[flow] (bb.east) -- ++(.21,0) |- ([yshift=.18cm]gx.west);
-      \draw[flow] (bs.east) -- ++(.21,0) |- ([yshift=-.18cm]gx.west);
-      \draw[flow] (gx) -- (silver);
-      \draw[flow] (silver) -- (gold);
-      \node[note,below=2mm of bs] {Reprise par checkpoint};
-      \node[note,below=2mm of gold] {Un fait par identifiant\\économique};
+      \draw[wire,draw=goldgreen] (0,0)--(1.05,0);
     \end{tikzpicture}
-  }{Les deux chemins partagent le même historique HCP. Gold les réconcilie par identifiant.}
+    \column{.43\textwidth}
+    \begin{block}{Après · Une ligne du CSV}
+      \small
+      \begin{tabularx}{\linewidth}{@{}lX@{}}
+        \textbf{Mois} & \texttt{2026-08-01} \\
+        \textbf{Ville / catégorie} & Rabat / \texttt{01} \\
+        \textbf{IPC} & \textbf{123,2} \\
+        \textbf{Identifiant} & \exempleid \\
+      \end{tabularx}
+    \end{block}
+  \end{columns}
+
+  \medskip
+  Chaque colonne de mois devient une ligne. L'identifiant permet de reconnaître la même observation lors d'un rejeu.
+  \smallskip
+
+  {\small\textbf{Sortie} \enspace Le même CSV sert au batch et à Kafka. Airflow lance les six étapes dans l'ordre.}
 \end{frame}
 
-\begin{frame}{Contrôles qualité et réconciliation}
-\begin{tabularx}{\textwidth}{@{}Xr@{}}
-\toprule
-Résultat & Nombre \\
-\midrule
-Observations distinctes validées par Great Expectations & 318\,304 \\
-Rejets sur le jeu officiel & 0 \\
-Couples chemin-identifiant uniques dans Silver & 636\,608 \\
-Observations dans Gold, toutes présentes sur les deux chemins & 318\,304 \\
-\bottomrule
-\end{tabularx}
-
-\bigskip
-Une valeur contradictoire pour un même identifiant bloque Silver et déclenche la quarantaine.
+\begin{frame}{2. Le fichier complet entre dans Bronze batch}
+  \outil{Spark, Delta Lake et MinIO}
+  \begin{columns}[c,onlytextwidth]
+    \column{.46\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=7mm]
+      \node[endpoint,fill=blue!8,minimum width=4.3cm] (csv) {CSV HCP complet};
+      \node[endpoint,fill=blue!12,minimum width=4.3cm,below=of csv] (job) {Spark lit le fichier en batch};
+      \node[datastore,fill=orange!14,minimum width=4.0cm,minimum height=1.15cm,
+            below=of job,font=\small\bfseries] (bronze) {Delta · Bronze batch\\
+              {\scriptsize\ttfamily bronze/hcp\_batch}};
+      \draw[wire,draw=batchblue] (csv) -- (job);
+      \draw[wire,draw=batchblue] (job) -- (bronze);
+    \end{tikzpicture}
+    \column{.50\textwidth}
+    \begin{block}{Ce que Bronze conserve}
+      La ligne d'origine avec \textbf{Rabat, août 2026, IPC 123,2}, le nom du CSV et l'heure d'ingestion.
+    \end{block}
+    \smallskip
+    \begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+      \toprule
+      \textbf{Chargement} & \textbf{Effet dans Delta} \\
+      \midrule
+      Nouveau fichier & Ajoute la version du fichier. \\
+      Même fichier relancé & Reconnaît la version déjà chargée. \\
+      \bottomrule
+    \end{tabularx}
+  \end{columns}
 \end{frame}
 
-\begin{frame}{Cube Spark SQL et indicateurs}
-\begin{columns}[c,onlytextwidth]
-  \column{.61\textwidth}
-  \centering
-  \includegraphics[width=\linewidth]{\FigureDir 01_tendance_nationale.png}
-  {\scriptsize Analyse exploratoire des données HCP I4166\par}
-  \column{.36\textwidth}
-  \small
-  \begin{block}{11\,700 cellules de cube}
-    Mois, géographie et niveau de catégorie. Nombre, minimum, maximum et moyenne descriptive.
-    Les sous-totaux viennent de \texttt{GROUP BY CUBE}.
-  \end{block}
-  \begin{block}{IPC national en août 2026}
-    \textbf{119,6} points d'indice\\
-    \(+0{,}76\,\%\) sur un mois\\
-    \(-0{,}33\,\%\) sur un an
-  \end{block}
-\end{columns}
+\begin{frame}{3. La même observation devient un message Kafka}
+  \outil{Kafka Connect FilePulse, Kafka, Spark Structured Streaming, Delta Lake}
+  \begin{center}
+    \begin{adjustbox}{max width=.96\linewidth}
+      \begin{tikzpicture}[node distance=8mm]
+        \node[endpoint,fill=blue!8] (csv) {CSV de rejeu};
+        \node[endpoint,fill=violet!10,right=of csv] (filepulse) {FilePulse\\Publie les lignes};
+        \node[endpoint,fill=violet!16,right=of filepulse] (kafka) {Kafka\\Stocke les messages};
+        \node[endpoint,fill=blue!12,right=of kafka] (spark) {Spark\\Lit le flux};
+        \node[datastore,fill=orange!14,right=of spark,font=\small\bfseries] (bronze) {Bronze\\stream};
+        \draw[wire,draw=streamviolet] (csv) -- (filepulse);
+        \draw[wire,draw=streamviolet] (filepulse) -- (kafka);
+        \draw[wire,draw=streamviolet] (kafka) -- (spark);
+        \draw[wire,draw=streamviolet] (spark) -- (bronze);
+      \end{tikzpicture}
+    \end{adjustbox}
+  \end{center}
+  \begin{columns}[T,onlytextwidth]
+    \column{.50\textwidth}
+    \begin{block}{Extrait d'un message · Champs sélectionnés}
+      \small\ttfamily
+      city: Rabat\\
+      observation\_date: 2026-08-01\\
+      cpi\_value: 123.2
+    \end{block}
+    \column{.46\textwidth}
+    \small
+    \textbf{Topic} \enspace \texttt{morocco.hcp.cpi.raw}\par
+    \medskip
+    Spark écrit dans \texttt{bronze/hcp\_stream} avec la position du message dans Kafka.
+    Le \textbf{checkpoint} indique où reprendre.
+  \end{columns}
 \end{frame}
 
-\begin{frame}{Airflow et reprise des traitements}
-\begin{enumerate}
-  \item Lire Excel et alimenter Bronze batch.
-  \item Récupérer les événements Kafka en Bronze stream.
-  \item Valider, préparer Silver et réconcilier Gold.
-  \item Évaluer le modèle et enregistrer le run MLflow.
-\end{enumerate}
-
-\medskip
-\begin{block}{Reprise des traitements}
-  Le checkpoint Spark et les transactions Delta protègent contre les doublons à la relance.
-\end{block}
+\begin{frame}{4. Great Expectations décide ce qui entre dans Silver}
+  \outil{Spark et Great Expectations}
+  \begin{columns}[c,onlytextwidth]
+    \column{.53\textwidth}
+    \centering
+    \begin{adjustbox}{max width=\linewidth}
+    \begin{tikzpicture}[node distance=8mm]
+      \node[endpoint,fill=orange!14] (bronze) {Bronze batch\\et Bronze stream};
+      \node[decision,draw=batchblue,fill=blue!8,right=of bronze,
+            text width=1.38cm] (valid) {Valeur\\conforme ?};
+      \node[endpoint,draw=goldgreen,fill=green!11,above right=4mm and 11mm of valid] (silver)
+        {Silver\\une ligne par chemin};
+      \node[endpoint,draw=red!60!black,fill=red!8,below right=4mm and 11mm of valid] (stop)
+        {Quarantaine\\chargement arrêté};
+      \draw[wire] (bronze) -- (valid);
+      \draw[wire,draw=goldgreen] (valid.east) -- ++(.22,0) |- (silver.west);
+      \draw[wire,draw=red!70!black] (valid.east) -- ++(.22,0) |- (stop.west);
+    \end{tikzpicture}
+    \end{adjustbox}
+    \column{.43\textwidth}
+    \begin{block}{Dans les données HCP}
+      \small Le même identifiant avec \textbf{123,2} des deux côtés passe le contrôle. Silver conserve une copie pour chaque chemin.
+    \end{block}
+    \begin{alertblock}{Dans le test de rejet}
+      \small Une valeur d'IPC illisible déclenche un rapport de quarantaine et arrête l'écriture dans Silver.
+    \end{alertblock}
+  \end{columns}
+  \smallskip
+  {\small \textbf{Contrôles} \enspace Date, catégorie et IPC numérique positif. \quad
+  \textbf{Résultat HCP} \enspace 318\,304 acceptées, zéro rejet.}
 \end{frame}
 
-\section{Évaluation et restitution}
+\begin{frame}{5. Deux lignes dans Silver, un seul résultat dans Gold}
+  \outil{Spark SQL et Delta Lake}
+  \begin{columns}[c,onlytextwidth]
+    \column{.43\textwidth}
+    \begin{block}{Silver · Les deux chemins}
+      \small
+      \begin{tabularx}{\linewidth}{@{}lXr@{}}
+        \toprule
+        Chemin & Identifiant & IPC \\
+        \midrule
+        Batch & \exempleid & 123,2 \\
+        Stream & \exempleid & 123,2 \\
+        \bottomrule
+      \end{tabularx}
+    \end{block}
+    \column{.11\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[wire,draw=goldgreen] (0,0)--(1.10,0);
+    \end{tikzpicture}
+    \column{.42\textwidth}
+    \begin{block}{Gold · Rabat, alimentation, août 2026}
+      \textbf{\Large 123,2}\enspace \small points d'IPC
+      \medskip
 
-\begin{frame}{Évaluation chronologique du modèle}
-\begin{tabularx}{\textwidth}{@{}lX@{}}
-\toprule
-Période & Usage \\
-\midrule
-Jusqu'à août 2024 & Ajuster le GBT de Spark MLlib. \\
-Sept. 2024 à août 2025 & Mesurer l'erreur de validation. \\
-Sept. 2025 à août 2026 & Comparer les approches sur 2\,964 prédictions. \\
-\bottomrule
-\end{tabularx}
+      \begin{tabularx}{\linewidth}{@{}Xr@{}}
+        depuis juillet 2026 · IPC 122,6 & \textbf{\(+0{,}49\,\%\)} \\
+        depuis août 2025 · IPC 129,2 & \textbf{\(-4{,}64\,\%\)} \\
+      \end{tabularx}
+    \end{block}
+  \end{columns}
 
-\bigskip
-Les variables utilisent l'IPC déjà observé, des retards, des moyennes mobiles et le mois cible.
+  \medskip
+  \begin{center}
+    \begin{tikzpicture}[node distance=1.4cm]
+      \node[receipt,fill=black!4] (silver) {\textbf{636\,608} couples chemin--identifiant};
+      \node[receipt,fill=green!10,draw=goldgreen!45,right=of silver] (gold) {\textbf{318\,304} observations uniques};
+      \draw[wire,draw=goldgreen] (silver) -- (gold);
+    \end{tikzpicture}
+  \end{center}
+  {\small Le cube Spark SQL agrège ces faits en \textbf{11\,700 cellules} par mois, géographie et niveau de catégorie.}
 \end{frame}
 
-\begin{frame}{Le dernier mois est la référence la plus précise}
-\begin{tabularx}{\textwidth}{@{}Xrr@{}}
-\toprule
-Approche & MAE test & RMSE test \\
-\midrule
-Spark MLlib, gradient boosting & 1,359 & 2,492 \\
-Dernier mois observé & \textbf{0,560} & \textbf{1,391} \\
-\bottomrule
-\end{tabularx}
-
-\bigskip
-Les erreurs sont exprimées en points d'IPC. MLflow conserve les paramètres et les métriques des deux approches.
+\begin{frame}{6. Le dernier mois prédit mieux sur le test}
+  \outil{Spark MLlib et MLflow}
+  \begin{columns}[c,onlytextwidth]
+    \column{.49\textwidth}
+    \begin{block}{Exemple · Prédire août 2026}
+      \small Pour la méthode simple, on reprend l'IPC de juillet à Rabat (\textbf{122,6}).
+      La valeur observée en août est \textbf{123,2}, soit \textbf{0,6} point d'erreur.
+    \end{block}
+    \small
+    Le GBT utilise les IPC passés, leurs moyennes et le mois cible.
+    Test chronologique sur \textbf{2\,964 prévisions}, de sept. 2025 à août 2026.
+    \column{.47\textwidth}
+    \centering
+    \begin{adjustbox}{max width=\linewidth}
+    \begin{tikzpicture}[x=2.55cm,y=.64cm]
+      \node[anchor=west,font=\small\bfseries,text=ink] at (0,3.08) {Erreur absolue moyenne sur le test};
+      \foreach \x in {0,0.5,1,1.5} {
+        \draw[ink!18] (\x,-.06) -- (\x,2.48);
+      }
+      \node[anchor=west,font=\scriptsize,text=ink] at (0,2.15) {GBT Spark MLlib};
+      \fill[streamviolet!77] (0,1.44) rectangle (1.359,1.88);
+      \node[anchor=west,font=\scriptsize\bfseries] at (1.359,1.66) {1,359};
+      \node[anchor=west,font=\scriptsize,text=ink] at (0,1.07) {Dernier mois};
+      \fill[goldgreen] (0,.35) rectangle (.560,.79);
+      \node[anchor=west,font=\scriptsize\bfseries] at (.560,.57) {0,560};
+      \draw[ink!55] (0,-.06) -- (1.56,-.06);
+      \foreach \x/\label in {0/0,0.5/{0,5},1/1,1.5/{1,5}} {
+        \node[below,font=\tiny,text=ink] at (\x,-.08) {\label};
+      }
+      \node[below,font=\scriptsize,text=ink] at (.78,-.44) {Points d'IPC};
+    \end{tikzpicture}
+    \end{adjustbox}
+    \par\smallskip
+    {\scriptsize RMSE \enspace GBT 2,492 \quad Dernier mois 1,391.}
+  \end{columns}
+  \smallskip
+  {\footnotesize Ajustement jusqu'à août 2024, validation de sept. 2024 à août 2025. Les deux scores de test sont enregistrés dans MLflow.}
 \end{frame}
 
-\begin{frame}{Tableau métier et suivi Kafka}
-\begin{columns}[T]
-\column{.48\textwidth}
-\textbf{Tableau métier, port 8089}
-\begin{itemize}
-\item 247 séries issues de Gold
-\item Filtres par géographie et catégorie
-\item Courbe et variations de l'IPC
-\end{itemize}
-\column{.48\textwidth}
-\textbf{Grafana, port 3000}
-\begin{itemize}
-\item Brokers et offsets Kafka
-\item Débit des messages rejoués
-\item Rafraîchissement à 15 secondes
-\end{itemize}
-\end{columns}
+\section{Démonstration et ressources}
+
+\begin{frame}{La même observation dans le tableau de bord}
+  \begin{columns}[c,onlytextwidth]
+    \column{.64\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,trim=136bp 288bp 146bp 46bp,clip]{\DeckDir dashboard-rabat.png}
+    {\scriptsize Capture réelle · Le tableau lit les séries Gold exportées en JSON.\par}
+    \column{.33\textwidth}
+    \small
+    \begin{block}{Séquence de démo}
+      \begin{enumerate}
+        \item Airflow \texttt{:8088} pour suivre les étapes.
+        \item Grafana \texttt{:3000} pour voir les messages.
+        \item Dashboard \texttt{:8089} pour explorer les 247 séries Gold.
+        \item MLflow \texttt{:5000} pour comparer les scores.
+      \end{enumerate}
+    \end{block}
+  \end{columns}
+  \medskip
+  {\small \textbf{Preuve de réconciliation} \enspace 1\,000 messages rejoués et toujours 318\,304 observations uniques dans Gold.}
 \end{frame}
 
-\begin{frame}{Provenance, sécurité et limites}
-\begin{itemize}
-\item Catalogue Git avec schémas, provenance et lignage.
-\item Statistiques HCP agrégées sans données personnelles identifiées.
-\item Ports locaux et stockage MinIO sans accès anonyme.
-\item Rejeu de l'historique, avec activité technique en temps réel.
-\item Sujet approuvé. Accès Geo Data Maroc en attente.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Séquence de démonstration}
-\begin{enumerate}
-\item Airflow sur \texttt{localhost:8088}. Suivre les deux ingestions et les contrôles.
-\item Tableau métier sur \texttt{localhost:8089}. Comparer deux géographies.
-\item Grafana sur \texttt{localhost:3000}. Lire les offsets et le débit du rejeu.
-\item MLflow sur \texttt{localhost:5000}. Comparer le modèle au dernier mois.
-\end{enumerate}
+\begin{frame}{Les outils et leur rôle dans SoukPulse}
+  \begin{columns}[T,onlytextwidth]
+    \column{.49\textwidth}
+    \scriptsize
+    \renewcommand{\arraystretch}{1.16}
+    \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.36\linewidth}
+                                  >{\raggedright\arraybackslash}X@{}}
+      \toprule
+      \textbf{Outil} & \textbf{Utilisation} \\
+      \midrule
+      Python, pandas, openpyxl & Lire et transformer les classeurs HCP. \\
+      Jupyter, Matplotlib & Analyser les données et tracer les figures. \\
+      Apache Spark & Charger le fichier complet en batch. \\
+      Kafka Connect FilePulse, Kafka & Publier le rejeu et conserver les messages. \\
+      Spark Structured Streaming & Lire Kafka et reprendre via le checkpoint. \\
+      Delta Lake, MinIO & Stocker les tables Bronze, Silver et Gold. \\
+      Great Expectations & Contrôler les données avant Silver. \\
+      Spark SQL & Réconcilier les lignes et calculer le cube. \\
+      \bottomrule
+    \end{tabularx}
+    \column{.49\textwidth}
+    \scriptsize
+    \renewcommand{\arraystretch}{1.16}
+    \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.36\linewidth}
+                                  >{\raggedright\arraybackslash}X@{}}
+      \toprule
+      \textbf{Outil} & \textbf{Utilisation} \\
+      \midrule
+      Spark MLlib, MLflow & MLlib entraîne. MLflow enregistre les scores. \\
+      Airflow & Lancer les tâches dans l'ordre. \\
+      HTML, CSS, JavaScript, Nginx & Afficher et servir le tableau métier. \\
+      Kafka Exporter, Prometheus, Grafana & Exporter lit les mesures Kafka. Prometheus collecte et Grafana affiche. \\
+      Docker Compose & Démarrer les services en local. \\
+      Git, GitHub, catalogue YAML & Versionner le code et documenter les tables. \\
+      LaTeX Beamer, TikZ & Produire les diapositives et les schémas. \\
+      \bottomrule
+    \end{tabularx}
+  \end{columns}
+  \medskip
+  {\footnotesize Sujet approuvé. Données HCP agrégées et MinIO sans accès anonyme.
+  Kafka rejoue l'historique mensuel. Accès à Geo Data Maroc en attente.}
 \end{frame}
 
 \begin{frame}{Jeu de données et dépôt GitHub}
