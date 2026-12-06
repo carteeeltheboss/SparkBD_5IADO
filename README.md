@@ -1,38 +1,72 @@
 # SoukPulse
 
-SoukPulse suit l'indice des prix à la consommation au Maroc. Les classeurs officiels HCP I4166 couvrent **318 304 observations**, 19 géographies et 148 catégories de janvier 2017 à août 2026. L'IPC est un indice mensuel de base 100 en 2017. Le flux rejoue cet historique. L'accès aux prix en dirhams via Geo Data Maroc reste en attente.
+SoukPulse permet de suivre l'évolution de l'indice des prix à la consommation (IPC) au Maroc. Le projet utilise **318 304 observations officielles du HCP**, de janvier 2017 à août 2026. Le tableau de bord permet de choisir une ville ou le total national, puis une catégorie.
 
-## Cinq commandes sous PowerShell
+L'IPC est un indice de base 100 en 2017. Kafka rejoue les données historiques pour la démonstration.
 
-Démarrer Docker Desktop avec WSL2. Les classeurs d'origine se trouvent dans `data/raw/hcp/`. Le précontrôle utilise les images et les JAR Spark déjà en cache dans `tmp/spark-jars/`. Lancer le DAG quand Airflow apparaît **healthy** dans `docker compose ps`.
+## Lancer le projet sous Windows
 
-| Action | Commande |
+Ouvrir **Docker Desktop**, puis PowerShell à la racine du dépôt.
+
+**Première installation.** Copier [`.env.example`](.env.example) vers `.env` si le fichier n'existe pas, puis renseigner les mots de passe locaux. Placer les deux classeurs HCP, `i_i4166_data.xlsx` et `i_i4166_metadata.xlsx`, dans `data/raw/hcp/`. Sur un nouveau poste, récupérer les images Docker du projet et le dossier `tmp/spark-jars/` auprès de l'équipe. La commande de vérification indique les fichiers ou images qui manquent.
+
+Dans `.env`, utiliser le même mot de passe pour `MINIO_ROOT_PASSWORD` et `AWS_SECRET_ACCESS_KEY`.
+
+**Démarrer et vérifier.**
+
+```powershell
+.\scripts\setup.ps1
+docker compose up -d --no-build --pull never
+docker compose ps
+```
+
+**Traiter les données.** Quand Airflow affiche `healthy`, lancer la commande suivante. Le traitement prend environ trois minutes sur le poste de démonstration.
+
+```powershell
+docker compose exec -T --user spark airflow airflow dags test soukpulse_batch_pipeline
+```
+
+## Voir les résultats
+
+- [Tableau de bord IPC](http://localhost:8089/) — choisir une géographie et une catégorie pour voir la courbe et les variations.
+- [Airflow](http://localhost:8088/) — ouvrir `soukpulse_batch_pipeline` pour suivre les étapes et lire les résultats des contrôles.
+- [Grafana](http://localhost:3000/d/soukpulse-ops) — suivre les messages Kafka pendant le rejeu.
+- [MLflow](http://localhost:5000/) — ouvrir l'expérience `soukpulse-hcp-cpi` pour comparer les prévisions. Le dernier mois connu a obtenu une erreur moyenne de **0,560 point d'IPC**, contre **1,359** pour le modèle GBT.
+
+Les mots de passe locaux sont dans `.env`. Pour préparer la soutenance, suivre le [guide de démonstration](docs/demo.md).
+
+**Arrêter le projet.** La commande conserve les données Docker.
+
+```powershell
+docker compose stop
+```
+
+## Explorer les données sans Docker
+
+Pour consulter les résultats, ouvrir le [notebook d'exploration](data_mining/exploration_ipc_hcp.ipynb). Ses résultats sont déjà enregistrés. Les [7 graphiques PNG](data_mining/figures/) sont prêts pour une présentation.
+
+Pour refaire l'analyse, ouvrir le notebook dans VS Code avec l'extension Jupyter, puis utiliser **Exécuter tout**. Si le noyau Python manque de bibliothèques, installer celles-ci depuis la racine du dépôt et sélectionner ce même environnement Python dans VS Code.
+
+```powershell
+python -m pip install -e ".[data]" ipykernel matplotlib
+```
+
+Le notebook vérifie la qualité des données, compare les villes et les catégories, et produit des boîtes à moustaches. Sur **2 812** combinaisons géographie–catégorie possibles, **68** sont absentes. Chaque série présente couvre les **116 mois**.
+
+## Tester et trouver les fichiers
+
+Pour lancer les tests Python. La première commande prépare l'environnement si les dépendances manquent.
+
+```powershell
+python -m pip install -e ".[dev,data,quality]"
+python -m pytest
+```
+
+| Dossier | Où chercher |
 |---|---|
-| Vérifier le poste | `.\scripts\setup.ps1` |
-| Démarrer | `docker compose up -d --no-build --pull never` |
-| Exécuter le pipeline | `docker compose exec -T --user spark airflow airflow dags test soukpulse_batch_pipeline` |
-| Tester Python | `python -m pytest` |
-| Arrêter | `docker compose stop` |
+| `pipeline/` | Lecture des classeurs, traitement, contrôles, indicateurs et prévisions |
+| `data_mining/` | Notebook et graphiques |
+| `docs/` | [Guide de démonstration](docs/demo.md) et [résultats des vérifications](docs/validation-log.md) |
+| `latex/` | [Rapport](latex/rapport.pdf), [diapositives](latex/soutenance.pdf), [proposition](latex/proposition.pdf) et [fiches individuelles](latex/contributions.pdf) |
 
-Sur un autre poste hors ligne, renseigner les identifiants locaux dans `.env` à partir de [la configuration d'exemple](.env.example), puis transférer les images, les JAR et les classeurs autorisés. `docker compose config --images` liste les images à transférer via `docker save` et `docker load`. Les volumes existants conservent leurs comptes et leurs résultats. Pour les tests Python, installer les dépendances si nécessaire avec `python -m pip install -e ".[dev,data,quality]"`.
-
-## Le pipeline en six fichiers
-
-| Fichier | Rôle |
-|---|---|
-| `pipeline/ingest.py` | Lit les classeurs, calcule les identifiants stables et écrit le CSV commun. |
-| `pipeline/batch.py` | Charge l'historique dans Bronze batch. |
-| `pipeline/stream.py` | Rejoue le CSV avec Kafka Connect et enregistre les messages dans Bronze stream. |
-| `pipeline/clean.py` | Exécute Great Expectations, isole les rejets et déduplique chaque chemin dans Silver. |
-| `pipeline/analytics.py` | Réconcilie les deux chemins en Gold, calcule les indicateurs et produit le cube Spark SQL. |
-| `pipeline/train.py` | Évalue Spark MLlib face au dernier mois observé et enregistre les mesures dans MLflow. |
-
-## Interfaces et soutenance
-
-[Airflow](http://localhost:8088/) · [Tableau métier](http://localhost:8089/) · [Grafana](http://localhost:3000/d/soukpulse-ops) · [MLflow](http://localhost:5000/)
-
-Le [guide de démonstration](docs/demo.md) donne les commandes, les points à montrer et une méthode de rejeu visible sur un poste déjà initialisé. Le [contrôle synthétique](docs/local-runbook.md) reste disponible indépendamment du HCP.
-
-La [proposition](latex/proposition.pdf), le [rapport technique](latex/rapport.pdf), les [diapositives Beamer Madrid](latex/soutenance.pdf) et les [fiches individuelles](latex/contributions.pdf) se trouvent dans `latex/` avec leurs sources. Le [catalogue](catalog/datasets.yml), la [matrice du cahier des charges](docs/requirements-traceability.md) et le [journal de validation](docs/validation-log.md) donnent les preuves et les limites.
-
-**PENDING PROFESSOR VALIDATION.** Le dernier mois observé a obtenu une MAE de 0,560 point d'IPC, contre 1,359 pour le GBT. Les moyennes du cube sont descriptives et sans poids officiels.
+Validation du sujet par le professeur en attente.
