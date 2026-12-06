@@ -1,27 +1,221 @@
-\documentclass[aspectratio=169,11pt]{beamer}
-\usetheme{Madrid}
-\usepackage[T1]{fontenc}
+% EMSI presentation template for SoukPulse
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+  \defaultfontfeatures{Ligatures=TeX}
+  \setsansfont{Latin Modern Sans}
+\fi
 \usepackage[french]{babel}
-\usepackage{booktabs,tabularx}
-\definecolor{souk}{HTML}{164D45}
-\setbeamercolor{structure}{fg=souk}
+\usepackage{textpos}
+\usepackage{graphicx}
+\graphicspath{{./}{assets/}{assets/logos/}{assets/images/}{assets/user/}}
+\usepackage{wrapfig}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,backgrounds,calc,fit,matrix,positioning,shapes.geometric,shapes.symbols}
+\usepackage{amsmath,amssymb}
+\usepackage[framemethod=TikZ]{mdframed}
+\usepackage{caption}
+\usepackage{array,booktabs,tabularx}
+\usepackage{pgfgantt}
+\usepackage{pgf-umlsd}
+\usepackage{listings}
+\usepackage{adjustbox}
+\usepackage{xparse}
+\hfuzz=3pt
+
+\usetheme{Boadilla}
+\usecolortheme{default}
+\setbeamercolor{structure}{fg=blue!65!black}
+\setbeamercolor{alerted text}{fg=red!75!black}
+\setbeamercolor{block title}{bg=blue!12,fg=black}
+\setbeamercolor{block body}{bg=blue!3,fg=black}
+\setbeamertemplate{caption}[numbered]
 \setbeamertemplate{navigation symbols}{}
-\title[SoukPulse]{SoukPulse}
-\subtitle{Suivi de l'indice des prix à la consommation au Maroc}
-\author[Trinôme]{Projet Processus décisionnel Big Data}
-\date{Décembre 2026}
+
+\tikzset{
+  actor/.style={draw, ellipse, minimum height=1.5em, minimum width=3em, align=center},
+  usecase/.style={draw, ellipse, minimum height=2.5em, minimum width=3.2cm, align=center},
+  stage/.style={draw, thick, rounded corners=4pt, minimum width=2.5cm,
+                minimum height=1.25cm, inner sep=5pt, align=center, font=\small\bfseries},
+  component/.style={draw, rounded corners=3pt, minimum width=2.15cm,
+                    minimum height=0.9cm, align=center, font=\scriptsize},
+  datastore/.style={draw, cylinder, shape border rotate=90, aspect=0.28,
+                    minimum width=1.9cm, minimum height=1.05cm, align=center, font=\scriptsize},
+  boundary/.style={draw, dashed, rounded corners=5pt, inner sep=9pt},
+  flow/.style={-{Latex[length=2.5mm]}, thick, draw=gray!75!black},
+  criticalflow/.style={-{Latex[length=2.8mm]}, very thick, draw=red!75!black},
+  note/.style={font=\tiny, text=gray!80!black, align=center},
+  decision/.style={draw, diamond, aspect=2.2, align=center, font=\scriptsize},
+  result/.style={draw, rounded corners=5pt, fill=green!12, minimum width=2.3cm,
+                 minimum height=1cm, align=center, font=\scriptsize\bfseries}
+}
+
+\newcommand{\pertnode}[6]{%
+  \node[draw, thick, minimum width=2cm, minimum height=1.15cm,
+        fill=white, inner sep=0pt, outer sep=2pt, #2] (#1) at #3 {};%
+  \node[font=\scriptsize\bfseries, anchor=center]
+        at ([yshift=0.18cm]#1.center) {#4};%
+  \draw[thick] ([yshift=-0.08cm]#1.west) -- ([yshift=-0.08cm]#1.east);%
+  \draw[thick] ([yshift=-0.08cm]#1.center) -- (#1.south);%
+  \node[font=\tiny, anchor=center]
+        at ([xshift=-0.5cm, yshift=-0.36cm]#1.center) {#5};%
+  \node[font=\tiny, anchor=center]
+        at ([xshift=0.5cm, yshift=-0.36cm]#1.center) {#6};%
+}
+
+\newcommand{\slidepurpose}[2]{%
+  \vspace*{-0.23cm}
+  \begin{center}
+  {\tiny
+  \setlength{\fboxsep}{3pt}%
+  \setlength{\fboxrule}{0.6pt}%
+  \fcolorbox{black!55}{gray!10}{%
+  \parbox{\dimexpr0.97\linewidth-2\fboxsep-2\fboxrule\relax}{\raggedright
+  \textbf{Objectif} \enspace #1 \hfill \textbf{Étape} \enspace #2}}}
+  \end{center}
+  \vspace{0.03cm}
+}
+
+\newcommand{\defitem}[2]{\textbf{#1}\enspace #2\par\vspace{0.32em}}
+
+\newcommand{\placeholdergraphic}[2][0.62\textheight]{%
+  \fbox{\begin{minipage}[c][#1][c]{0.88\linewidth}
+  \centering\small\textbf{Image indisponible}\\[0.25cm]
+  \texttt{\detokenize{#2}}
+  \end{minipage}}
+}
+
+\newcommand{\solutionfigure}[2]{%
+  \begin{center}
+  \begin{minipage}[c][0.67\textheight][c]{\linewidth}
+  \centering
+  \IfFileExists{#1}{%
+    \includegraphics[width=0.98\linewidth,height=0.61\textheight,keepaspectratio]{#1}%
+  }{\placeholdergraphic[0.51\textheight]{#1}}
+  \end{minipage}
+  \vspace{0.06cm}
+  {\captionsetup{type=figure,font=tiny,justification=centering}
+  \captionof{figure}{#2}%
+  \recordfigureentry{#2}}
+  \end{center}
+}
+
+\newcommand{\tikzsolutionfigure}[2]{%
+  \begin{center}
+  \begin{minipage}[c][0.64\textheight][c]{\linewidth}
+  \centering
+  \begin{adjustbox}{max width=0.96\linewidth, max height=0.62\textheight}
+  #1
+  \end{adjustbox}
+  \end{minipage}
+  \vspace{0.06cm}
+  {\captionsetup{type=figure,font=tiny,justification=centering}
+  \captionof{figure}{#2}%
+  \recordfigureentry{#2}}
+  \end{center}
+}
+
+\addto\captionsfrench{\renewcommand{\listfigurename}{Liste des figures}}
+\makeatletter
+\newcommand{\storedfigurelist}{}
+\newcommand{\figurelistentry}[3]{%
+  \g@addto@macro\storedfigurelist{\noindent \textbf{Figure #1.} #2 \dotfill #3\par}%
+}
+\newcommand{\recordfigureentry}[1]{%
+  \protected@write\@auxout{}{\string\figurelistentry{\thefigure}{#1}{\thepage}}%
+}
+\newcommand{\dynamiclistoffigures}{%
+  \begingroup
+  \parindent=0pt
+  \parskip=0.35em
+  \footnotesize
+  \ifx\storedfigurelist\@empty
+    \textit{Aucune figure.}%
+  \else
+    \storedfigurelist
+  \fi
+  \endgroup
+}
+\makeatother
+
+\newcommand{\PresentationTitle}{SoukPulse}
+\newcommand{\PresentationShortTitle}{SoukPulse}
+\newcommand{\PresentationSubtitle}{Suivi de l'indice des prix à la consommation au Maroc}
+\newcommand{\PresentationDate}{Décembre 2026}
+
+% Allow compilation from both the repository root and latex/.
+\IfFileExists{latex/logo.png}{%
+  \newcommand{\DeckDir}{latex/}
+  \newcommand{\FigureDir}{data_mining/figures/}
+}{%
+  \newcommand{\DeckDir}{}
+  \newcommand{\FigureDir}{../data_mining/figures/}
+}
+\newcommand{\SchoolLogoPath}{\DeckDir logo.png}
+\newcommand{\DatasetLink}{https://data.gov.ma/data/fr/dataset/data_i4166}
+\newcommand{\RepositoryLink}{https://github.com/carteeeltheboss/SparkBD_5IADO/tree/refactor/simple-soukpulse}
+
+\newif\ifhaspartner
+\haspartnerfalse
+\newcommand{\PartnerName}{}
+\newcommand{\PartnerDepartment}{}
+\newcommand{\PartnerSupervisor}{}
+\newcommand{\PartnerLogoPath}{assets/logos/partner-logo.png}
+
+\title[\PresentationShortTitle]{\PresentationTitle}
+\subtitle{\PresentationSubtitle}
+\author[HANFAOUI.K et KAFIF.I]{HANFAOUI Karim \and KAFIF. Imane}
+\institute[EMSI]{%
+  EMSI, 5ème Année 5IADO G2
+  \ifhaspartner
+    \\ \PartnerName{} -- \PartnerDepartment
+    \\ \PartnerSupervisor
+  \fi
+}
+\date{\PresentationDate}
+
+\titlegraphic{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north east,xshift=-0.45cm,yshift=-0.35cm] at (current page.north east) {%
+      \IfFileExists{\SchoolLogoPath}{%
+        \includegraphics[height=0.72cm]{\SchoolLogoPath}%
+      }{%
+        \fbox{\scriptsize\bfseries EMSI}%
+      }%
+    };
+    \ifhaspartner
+      \node[anchor=north west,xshift=0.45cm,yshift=-0.35cm] at (current page.north west) {%
+        \IfFileExists{\PartnerLogoPath}{%
+          \includegraphics[height=0.95cm,width=2.6cm,keepaspectratio]{\PartnerLogoPath}%
+        }{\fbox{\scriptsize\PartnerName}}%
+      };
+    \fi
+  \end{tikzpicture}%
+}
 \begin{document}
 
 \begin{frame}
-\titlepage
-\centering\small PENDING PROFESSOR VALIDATION
+  \titlepage
 \end{frame}
 
+\begin{frame}{Sommaire}
+  \tableofcontents
+\end{frame}
+
+\section{Question et données}
+
 \begin{frame}{L'évolution de l'IPC au Maroc}
-\Large Comment évolue l'IPC d'un mois à l'autre selon la ville et la division ?
+\begin{alertblock}{Question centrale}
+Comment évolue l'IPC d'un mois à l'autre selon la ville et la division ?
+\end{alertblock}
 \medskip
 
-\normalsize
 \begin{itemize}
 \item Suivre l'indice national et les séries locales.
 \item Comparer les variations mensuelles et annuelles.
@@ -32,7 +226,7 @@
 \begin{frame}{Les données officielles du HCP}
 \begin{columns}[T]
 \column{.55\textwidth}
-{\Huge\color{souk}\textbf{318\,304}}\par
+{\Huge\color{blue!65!black}\textbf{318\,304}}\par
 \medskip observations uniques de la série I4166
 \column{.40\textwidth}
 \begin{itemize}
@@ -45,20 +239,46 @@
 \textbf{Unité} \quad IPC mensuel, base 100 en 2017. Les prix en dirhams relèvent d'une autre source.
 \end{frame}
 
-\begin{frame}{Deux chemins d'ingestion Lambda}
-\begin{tabularx}{\textwidth}{@{}p{.2\textwidth}XX@{}}
-\toprule
-Source commune & Historique batch & Rejeu événementiel \\
-\midrule
-CSV issu du HCP & Spark batch & FilePulse, Kafka et Spark Structured Streaming \\
-Réception & Bronze batch & Bronze stream avec checkpoint \\
-\bottomrule
-\end{tabularx}
+\begin{frame}{Couverture des données par géographie}
+\begin{columns}[c,onlytextwidth]
+  \column{.66\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{\FigureDir 05_matrice_couverture.png}
+  {\scriptsize Analyse exploratoire des données HCP I4166\par}
+  \column{.30\textwidth}
+  \begin{block}{68 séries absentes}
+    Sur 2\,812 combinaisons possibles de géographie et de catégorie.
+  \end{block}
+  Les séries présentes couvrent toutes les \textbf{116 périodes mensuelles}.
+\end{columns}
+\end{frame}
 
-\bigskip
-\centering
-{\large Bronze des deux chemins \(\longrightarrow\) Great Expectations \(\longrightarrow\) Silver}\\[2mm]
-{\large Gold réconcilie les deux chemins par identifiant économique.}
+\section{Traitement et indicateurs}
+
+\begin{frame}{Deux chemins d'ingestion Lambda}
+  \slidepurpose{Suivre une observation dans les deux chemins}{Ingestion et réconciliation}
+  \tikzsolutionfigure{
+    \begin{tikzpicture}
+      \node[component,fill=blue!12] (input) at (0,0) {CSV issu\\du HCP};
+      \node[component,fill=blue!12] (batch) at (2.78,1.15) {Historique\\Spark batch};
+      \node[component,fill=violet!12] (stream) at (2.78,-1.15) {FilePulse et Kafka\\Spark Structured\\Streaming};
+      \node[datastore,fill=orange!14] (bb) at (5.65,1.15) {Bronze\\batch};
+      \node[datastore,fill=orange!14] (bs) at (5.65,-1.15) {Bronze\\stream};
+      \node[component,fill=blue!12] (gx) at (8.05,0) {Great\\Expectations};
+      \node[datastore,fill=black!8] (silver) at (10.4,0) {Silver};
+      \node[result] (gold) at (12.85,0) {Gold\\IPC réconcilié};
+      \draw[flow] (input.east) -- ++(.23,0) |- (batch.west);
+      \draw[flow] (input.east) -- ++(.23,0) |- (stream.west);
+      \draw[flow] (batch) -- (bb);
+      \draw[flow] (stream) -- (bs);
+      \draw[flow] (bb.east) -- ++(.21,0) |- ([yshift=.18cm]gx.west);
+      \draw[flow] (bs.east) -- ++(.21,0) |- ([yshift=-.18cm]gx.west);
+      \draw[flow] (gx) -- (silver);
+      \draw[flow] (silver) -- (gold);
+      \node[note,below=2mm of bs] {Reprise par checkpoint};
+      \node[note,below=2mm of gold] {Un fait par identifiant\\économique};
+    \end{tikzpicture}
+  }{Les deux chemins partagent le même historique HCP. Gold les réconcilie par identifiant.}
 \end{frame}
 
 \begin{frame}{Contrôles qualité et réconciliation}
@@ -78,23 +298,40 @@ Une valeur contradictoire pour un même identifiant bloque Silver et déclenche 
 \end{frame}
 
 \begin{frame}{Cube Spark SQL et indicateurs}
-\begin{columns}[T]
-\column{.53\textwidth}
-\textbf{11\,700 cellules de cube}
-\begin{itemize}
-\item Mois, géographie et niveau de catégorie
-\item Nombre, minimum, maximum et moyenne descriptive
-\item Sous-totaux obtenus avec \texttt{GROUP BY CUBE}
-\end{itemize}
-\column{.42\textwidth}
-\textbf{IPC national en août 2026}
-\begin{itemize}
-\item Indice de 119,6
-\item Variation mensuelle de \(+0{,}76\,\%\)
-\item Variation annuelle de \(-0{,}33\,\%\)
-\end{itemize}
+\begin{columns}[c,onlytextwidth]
+  \column{.61\textwidth}
+  \centering
+  \includegraphics[width=\linewidth]{\FigureDir 01_tendance_nationale.png}
+  {\scriptsize Analyse exploratoire des données HCP I4166\par}
+  \column{.36\textwidth}
+  \small
+  \begin{block}{11\,700 cellules de cube}
+    Mois, géographie et niveau de catégorie. Nombre, minimum, maximum et moyenne descriptive.
+    Les sous-totaux viennent de \texttt{GROUP BY CUBE}.
+  \end{block}
+  \begin{block}{IPC national en août 2026}
+    \textbf{119,6} points d'indice\\
+    \(+0{,}76\,\%\) sur un mois\\
+    \(-0{,}33\,\%\) sur un an
+  \end{block}
 \end{columns}
 \end{frame}
+
+\begin{frame}{Airflow et reprise des traitements}
+\begin{enumerate}
+  \item Lire Excel et alimenter Bronze batch.
+  \item Récupérer les événements Kafka en Bronze stream.
+  \item Valider, préparer Silver et réconcilier Gold.
+  \item Évaluer le modèle et enregistrer le run MLflow.
+\end{enumerate}
+
+\medskip
+\begin{block}{Reprise des traitements}
+  Le checkpoint Spark et les transactions Delta protègent contre les doublons à la relance.
+\end{block}
+\end{frame}
+
+\section{Évaluation et restitution}
 
 \begin{frame}{Évaluation chronologique du modèle}
 \begin{tabularx}{\textwidth}{@{}lX@{}}
@@ -125,18 +362,6 @@ Dernier mois observé & \textbf{0,560} & \textbf{1,391} \\
 Les erreurs sont exprimées en points d'IPC. MLflow conserve les paramètres et les métriques des deux approches.
 \end{frame}
 
-\begin{frame}{Airflow et reprise des traitements}
-\begin{enumerate}
-\item Lire Excel et alimenter Bronze batch.
-\item Récupérer les événements Kafka en Bronze stream.
-\item Valider, préparer Silver et réconcilier Gold.
-\item Évaluer le modèle et enregistrer le run MLflow.
-\end{enumerate}
-
-\medskip
-Le checkpoint Spark et les transactions Delta protègent contre les doublons à la relance.
-\end{frame}
-
 \begin{frame}{Tableau métier et suivi Kafka}
 \begin{columns}[T]
 \column{.48\textwidth}
@@ -162,7 +387,7 @@ Le checkpoint Spark et les transactions Delta protègent contre les doublons à 
 \item Statistiques HCP agrégées sans données personnelles identifiées.
 \item Ports locaux et stockage MinIO sans accès anonyme.
 \item Rejeu de l'historique, avec activité technique en temps réel.
-\item Validation professorale et accès Geo Data Maroc en attente.
+\item Sujet approuvé. Accès Geo Data Maroc en attente.
 \end{itemize}
 \end{frame}
 
@@ -174,4 +399,30 @@ Le checkpoint Spark et les transactions Delta protègent contre les doublons à 
 \item MLflow sur \texttt{localhost:5000}. Comparer le modèle au dernier mois.
 \end{enumerate}
 \end{frame}
+
+\begin{frame}{Jeu de données et dépôt GitHub}
+\begin{columns}[T,onlytextwidth]
+  \column{.48\textwidth}
+  \centering
+  \begin{block}{Jeu de données HCP I4166}
+    \centering
+    \href{\DatasetLink}{\includegraphics[width=3.05cm]{\DeckDir qr-hcp-i4166.png}}\par
+    \medskip
+    {\scriptsize\href{\DatasetLink}{\shortstack{%
+      \nolinkurl{https://data.gov.ma/data/fr/dataset/}\\
+      \nolinkurl{data_i4166}}}\par}
+  \end{block}
+  \column{.48\textwidth}
+  \centering
+  \begin{block}{Dépôt SoukPulse}
+    \centering
+    \href{\RepositoryLink}{\includegraphics[width=3.05cm]{\DeckDir qr-github-soukpulse.png}}\par
+    \medskip
+    {\scriptsize\href{\RepositoryLink}{\shortstack{%
+      \nolinkurl{https://github.com/carteeeltheboss/SparkBD_5IADO}\\
+      \nolinkurl{/tree/refactor/simple-soukpulse}}}\par}
+  \end{block}
+\end{columns}
+\end{frame}
+
 \end{document}

@@ -1,72 +1,57 @@
 # SoukPulse
 
-SoukPulse permet de suivre l'évolution de l'indice des prix à la consommation (IPC) au Maroc. Le projet utilise **318 304 observations officielles du HCP**, de janvier 2017 à août 2026. Le tableau de bord permet de choisir une ville ou le total national, puis une catégorie.
+SoukPulse suit l’évolution de l’indice des prix à la consommation (IPC) au Maroc. Le tableau de bord permet de choisir une ville et une catégorie, puis de comparer les variations sur un mois et sur un an.
 
-L'IPC est un indice de base 100 en 2017. Kafka rejoue les données historiques pour la démonstration.
+**318 304 observations officielles** · **19 géographies** · **janvier 2017 à août 2026** · **base 100 en 2017**
+
+[Jeu de données HCP I4166](https://data.gov.ma/data/fr/dataset/data_i4166) · [Présentation](latex/soutenance.pdf) · [Notebook et résultats](data_mining/exploration_ipc_hcp.ipynb)
+
+## Ce qu’on a fait
+
+- Spark charge les fichiers du HCP. Kafka rejoue le même historique pour la démo. Après les contrôles qualité, les deux chemins sont réunis dans une table où chaque observation compte une seule fois.
+- Le tableau de bord affiche l’IPC et ses variations. Le notebook explore la couverture des données, les écarts entre villes et la dispersion par catégorie. Les [7 graphiques](data_mining/figures/) sont disponibles en PNG.
+- Sur le test de prévision, reprendre l’IPC du mois précédent a donné une erreur absolue moyenne de **0,560 point d’IPC**, contre **1,359** pour le modèle GBT.
 
 ## Lancer le projet sous Windows
 
-Ouvrir **Docker Desktop**, puis PowerShell à la racine du dépôt.
+1. Ouvrir Docker Desktop et PowerShell à la racine du dépôt.
+2. Télécharger les deux classeurs depuis la [page du HCP](https://data.gov.ma/data/fr/dataset/data_i4166). Les placer dans `data/raw/hcp/` sous les noms `i_i4166_data.xlsx` et `i_i4166_metadata.xlsx`.
+3. Copier [`.env.example`](.env.example) vers `.env` et remplir les mots de passe. Utiliser la même valeur pour `MINIO_ROOT_PASSWORD` et `AWS_SECRET_ACCESS_KEY`. Si Docker a déjà des données SoukPulse, garder ses mots de passe actuels.
+4. Sur un nouveau poste, récupérer les images Docker du projet et le dossier `tmp/spark-jars/` auprès de l’équipe. Le script `setup.ps1` indique ce qui manque.
 
-**Première installation.** Copier [`.env.example`](.env.example) vers `.env` si le fichier n'existe pas, puis renseigner les mots de passe locaux. Placer les deux classeurs HCP, `i_i4166_data.xlsx` et `i_i4166_metadata.xlsx`, dans `data/raw/hcp/`. Sur un nouveau poste, récupérer les images Docker du projet et le dossier `tmp/spark-jars/` auprès de l'équipe. La commande de vérification indique les fichiers ou images qui manquent.
-
-Dans `.env`, utiliser le même mot de passe pour `MINIO_ROOT_PASSWORD` et `AWS_SECRET_ACCESS_KEY`.
-
-**Démarrer et vérifier.**
-
-```powershell
+~~~powershell
 .\scripts\setup.ps1
 docker compose up -d --no-build --pull never
 docker compose ps
-```
+~~~
 
-**Traiter les données.** Quand Airflow affiche `healthy`, lancer la commande suivante. Le traitement prend environ trois minutes sur le poste de démonstration.
+Quand Airflow affiche `healthy`, lancer le traitement.
 
-```powershell
+~~~powershell
 docker compose exec -T --user spark airflow airflow dags test soukpulse_batch_pipeline
-```
+~~~
 
-## Voir les résultats
+## Utiliser le projet
 
-- [Tableau de bord IPC](http://localhost:8089/) — choisir une géographie et une catégorie pour voir la courbe et les variations.
-- [Airflow](http://localhost:8088/) — ouvrir `soukpulse_batch_pipeline` pour suivre les étapes et lire les résultats des contrôles.
-- [Grafana](http://localhost:3000/d/soukpulse-ops) — suivre les messages Kafka pendant le rejeu.
-- [MLflow](http://localhost:5000/) — ouvrir l'expérience `soukpulse-hcp-cpi` pour comparer les prévisions. Le dernier mois connu a obtenu une erreur moyenne de **0,560 point d'IPC**, contre **1,359** pour le modèle GBT.
-
-Les mots de passe locaux sont dans `.env`. Pour préparer la soutenance, suivre le [guide de démonstration](docs/demo.md).
-
-**Arrêter le projet.** La commande conserve les données Docker.
-
-```powershell
-docker compose stop
-```
-
-## Explorer les données sans Docker
-
-Pour consulter les résultats, ouvrir le [notebook d'exploration](data_mining/exploration_ipc_hcp.ipynb). Ses résultats sont déjà enregistrés. Les [7 graphiques PNG](data_mining/figures/) sont prêts pour une présentation.
-
-Pour refaire l'analyse, ouvrir le notebook dans VS Code avec l'extension Jupyter, puis utiliser **Exécuter tout**. Si le noyau Python manque de bibliothèques, installer celles-ci depuis la racine du dépôt et sélectionner ce même environnement Python dans VS Code.
-
-```powershell
-python -m pip install -e ".[data]" ipykernel matplotlib
-```
-
-Le notebook vérifie la qualité des données, compare les villes et les catégories, et produit des boîtes à moustaches. Sur **2 812** combinaisons géographie–catégorie possibles, **68** sont absentes. Chaque série présente couvre les **116 mois**.
-
-## Tester et trouver les fichiers
-
-Pour lancer les tests Python. La première commande prépare l'environnement si les dépendances manquent.
-
-```powershell
-python -m pip install -e ".[dev,data,quality]"
-python -m pytest
-```
-
-| Dossier | Où chercher |
+| Interface | Quoi faire |
 |---|---|
-| `pipeline/` | Lecture des classeurs, traitement, contrôles, indicateurs et prévisions |
-| `data_mining/` | Notebook et graphiques |
-| `docs/` | [Guide de démonstration](docs/demo.md) et [résultats des vérifications](docs/validation-log.md) |
-| `latex/` | [Rapport](latex/rapport.pdf), [diapositives](latex/soutenance.pdf), [proposition](latex/proposition.pdf) et [fiches individuelles](latex/contributions.pdf) |
+| [Tableau de bord IPC](http://localhost:8089/) | Choisir une géographie et une catégorie. Essayer **National → Général**, puis **Rabat → Produits alimentaires**. |
+| [Airflow](http://localhost:8088/) | Ouvrir `soukpulse_batch_pipeline` pour voir les étapes et les contrôles. |
+| [Grafana](http://localhost:3000/d/soukpulse-ops) | Suivre les messages Kafka pendant le rejeu. |
+| [MLflow](http://localhost:5000/) | Ouvrir `soukpulse-hcp-cpi` pour comparer les prévisions. |
 
-Validation du sujet par le professeur en attente.
+Pour arrêter le projet et conserver les données Docker.
+
+~~~powershell
+docker compose stop
+~~~
+
+## Explorer sans Docker
+
+Les résultats sont déjà visibles dans le [notebook](data_mining/exploration_ipc_hcp.ipynb). Pour refaire l’analyse, placer les classeurs dans `data/raw/hcp/`, installer les bibliothèques depuis la racine, puis ouvrir le notebook dans VS Code avec l’extension Jupyter et cliquer sur **Exécuter tout**.
+
+~~~powershell
+python -m pip install -e ".[data]" ipykernel matplotlib
+~~~
+
+[Guide de démonstration](docs/demo.md) · [Résultats des vérifications](docs/validation-log.md) · Sujet approuvé par le professeur.
